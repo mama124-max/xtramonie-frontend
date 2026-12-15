@@ -1,0 +1,107 @@
+@import "tailwindcss";
+
+/* ------------------------------------------------------------------
+   Design tokens. Two themes from the design canvas:
+   - "clean"    (light): white, black type, one yellow accent
+   - "midnight" (dark):  near-black, electric-blue accent, mint for gains
+   Components only use the semantic names below (bg-surface, text-muted…),
+   so switching data-theme on <html> restyles the whole app.
+------------------------------------------------------------------- */
+@custom-variant dark (&:where([data-theme=midnight], [data-theme=midnight] *));
+
+:root, [data-theme=clean] {
+  --bg: #FFFFFF;
+  --surface: #F4F4F6;
+  --surface-2: #FFFFFF;
+  --line: #E6E6EA;
+  --ink: #0E0E10;
+  --muted: #62626B;
+  --primary: #0E0E10;
+  --on-primary: #FFFFFF;
+  --accent: #FFD23F;
+  --on-accent: #0E0E10;
+  --pos: #17703D;
+  --pos-soft: #E7F6EC;
+  --warn: #7A4F00;
+  --warn-soft: #FFF4D6;
+  --danger: #B3261E;
+  --danger-soft: #FCEBEA;
+  --track: #ECECF0;
+  --overlay: rgba(14, 14, 16, .42);
+  --btn-r: 999px;
+  --card-r: 24px;
+  --fill: var(--accent);
+  color-scheme: light;
+}
+[data-theme=midnight] {
+  --bg: #0A0B12;
+  --surface: #14161F;
+  --surface-2: #1A1D29;
+  --line: #232634;
+  --ink: #F4F5FA;
+  --muted: #9AA0B4;
+  --primary: #5B7CFF;
+  --on-primary: #FFFFFF;
+  --accent: #8FA4FF;
+  --on-accent: #0A0B12;
+  --pos: #7CF5C4;
+  --pos-soft: rgba(124, 245, 196, .12);
+  --warn: #FFC86B;
+  --warn-soft: rgba(255, 200, 107, .12);
+  --danger: #FF8A80;
+  --danger-soft: rgba(255, 138, 128, .12);
+  --track: #232634;
+  --overlay: rgba(0, 0, 0, .62);
+  --btn-r: 18px;
+  --card-r: 22px;
+  --fill: linear-gradient(90deg, #5B7CFF, #8FA4FF);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-primary: var(--primary);
+  --color-on-primary: var(--on-primary);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-pos: var(--pos);
+  --color-pos-soft: var(--pos-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-track: var(--track);
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Manrope", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --radius-btn: var(--btn-r);
+  --radius-card: var(--card-r);
+}
+
+@layer base {
+  html, body, #root { height: 100%; }
+  body { margin: 0; background: color-mix(in srgb, var(--surface) 70%, var(--line)); color: var(--ink); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; overflow: hidden; }
+  button { cursor: pointer; touch-action: manipulation; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  [data-theme=clean] :focus-visible { outline-color: var(--ink); }
+  input::placeholder { color: color-mix(in srgb, var(--muted) 70%, transparent); }
+  input[type=date]::-webkit-calendar-picker-indicator { filter: var(--cal, none); }
+  [data-theme=midnight] input[type=date]::-webkit-calendar-picker-indicator { filter: invert(1); }
+  .num { font-family: var(--font-display); font-variant-numeric: tabular-nums; font-weight: 800; letter-spacing: -0.04em; white-space: nowrap; }
+  .no-scrollbar { scrollbar-width: none; } .no-scrollbar::-webkit-scrollbar { display: none; }
+}
+
+@layer components {
+  /* The balance block: plain big type in Clean, a glowing card in Midnight. */
+  .hero { display: flex; flex-direction: column; gap: 6px; }
+  [data-theme=midnight] .hero { background: linear-gradient(150deg, #1E2650 0%, #14161F 70%); border: 1px solid #2A3156; border-radius: 28px; padding: 22px; }
+  .fill { background: var(--fill); }
+  .card { display: flex; flex-direction: column; background: var(--surface); border-radius: var(--card-r); }
+  [data-theme=midnight] .card { border: 1px solid var(--line); }
+}
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

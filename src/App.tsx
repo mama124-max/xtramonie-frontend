@@ -1,0 +1,157 @@
+// The app shell: theme, screen switching with slide transitions, bottom nav, sheets, toasts and celebrations.
+import clsx from 'clsx';
+import { AnimatePresence, motion } from 'motion/react';
+import { ArrowUpRight, Award, ChartColumn, Coins, House, List, Plus, ReceiptText, Star, Target, User, Wallet } from 'lucide-react';
+import { useEffect, useState, type ComponentType } from 'react';
+import { Button } from './components/ui/Button';
+import { Confetti, Sheet, Toast } from './components/ui/Overlays';
+import { CHALLENGES } from './lib/savings';
+import { fmtDate } from './lib/format';
+import { useApp } from './store/app';
+import { TABS, useUi, type ScreenName } from './store/ui';
+import { Prefs, Processing, SignUp, Verify, Welcome } from './screens/Onboarding';
+import { Pin } from './screens/Pin';
+import { Home } from './screens/Home';
+import { GoalNew, PocketDetail, Pockets, SmartSave } from './screens/Pockets';
+import { Activity, Income, Receipt, Save, Spend, Withdraw } from './screens/Money';
+import { Insights, Rewards } from './screens/Insights';
+import { EditProfile, Notes, Profile } from './screens/Profile';
+
+const SCREENS: Record<ScreenName, ComponentType> = {
+  welcome: Welcome, signup: SignUp, verify: Verify, pin: Pin, prefs: Prefs, processing: Processing,
+  home: Home, pockets: Pockets, insights: Insights, profile: Profile,
+  pocket: PocketDetail, goalNew: GoalNew, smart: SmartSave, save: Save, withdraw: Withdraw, income: Income, spend: Spend,
+  receipt: Receipt, activity: Activity, rewards: Rewards, notes: Notes, editProfile: EditProfile,
+};
+const PUBLIC: ScreenName[] = ['welcome', 'signup', 'verify', 'pin', 'prefs', 'processing'];
+
+function useTheme() {
+  const mode = useApp((s) => s.prefs.mode);
+  useEffect(() => {
+    const mq = matchMedia('(prefers-color-scheme: dark)');
+    const apply = () => {
+      const dark = mode === 'dark' || (mode === 'system' && mq.matches);
+      document.documentElement.dataset.theme = dark ? 'midnight' : 'clean';
+      document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#0A0B12' : '#FFFFFF');
+    };
+    apply(); mq.addEventListener('change', apply);
+    return () => mq.removeEventListener('change', apply);
+  }, [mode]);
+}
+
+function BottomNav() {
+  const { route, go, openSheet } = useUi();
+  const tab = (name: ScreenName, label: string, Icon: typeof House) => (
+    <button onClick={() => go(name)} aria-current={route.name === name ? 'page' : undefined}
+      className={clsx('relative flex min-h-12 flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition', route.name === name ? 'text-ink dark:text-accent' : 'text-muted')}>
+      {route.name === name && <motion.span layoutId="tab-dot" className="absolute -top-px h-[3px] w-7 rounded-b bg-ink dark:bg-primary" />}
+      <Icon size={22} strokeWidth={route.name === name ? 2.4 : 1.9} />{label}
+    </button>
+  );
+  return (
+    <nav aria-label="Main" className="grid h-20 shrink-0 grid-cols-5 items-center border-t border-line bg-bg/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-md">
+      {tab('home', 'Home', House)}
+      {tab('pockets', 'Goals', Wallet)}
+      <button aria-label="Quick actions" onClick={() => openSheet(<QuickActions />)}
+        className="mx-auto -mt-7 grid size-[60px] place-items-center rounded-full border-[5px] border-bg bg-ink text-bg shadow-xl transition hover:rotate-90 dark:bg-primary dark:text-white"><Plus size={28} /></button>
+      {tab('insights', 'Insights', ChartColumn)}
+      {tab('profile', 'Profile', User)}
+    </nav>
+  );
+}
+
+function QuickActions() {
+  const go = useUi((s) => s.go);
+  const items: [ScreenName, typeof Plus, string, string][] = [
+    ['save', Plus, 'Save money', 'Into any pocket'], ['goalNew', Target, 'New goal', 'With a suggested plan'],
+    ['spend', ReceiptText, 'Log spending', 'Round-ups and limits'], ['income', Coins, 'Log income', 'Runs % SmartSaves'],
+    ['withdraw', ArrowUpRight, 'Withdraw', 'Rules shown first'], ['activity', List, 'Activity', 'Search everything'],
+  ];
+  return (
+    <>
+      <h2 className="font-display text-xl font-extrabold">What would you like to do?</h2>
+      <div className="grid grid-cols-2 gap-2.5">
+        {items.map(([to, I, t, s]) => (
+          <button key={to} onClick={() => go(to)} className="card items-start gap-1 p-4 text-left transition hover:-translate-y-0.5">
+            <span className="mb-1 grid size-10 place-items-center rounded-xl bg-accent text-on-accent dark:bg-primary/20 dark:text-accent"><I size={20} /></span>
+            <b className="font-display">{t}</b><small className="text-xs text-muted">{s}</small>
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/** Shows milestone and badge celebrations once the person is back on a normal screen. */
+function useCelebrations(setBurst: (n: number) => void) {
+  const queue = useApp((s) => s.queue), routeName = useUi((s) => s.route.name);
+  useEffect(() => {
+    if (!queue.length || routeName === 'processing' || routeName === 'pin') return;
+    const q = useApp.getState().takeQueue();
+    const ms = q.filter((x) => x.type === 'milestone').sort((a, b) => (b.type === 'milestone' ? b.m : 0) - (a.type === 'milestone' ? a.m : 0))[0];
+    const badges = q.filter((x) => x.type === 'badge').map((x) => CHALLENGES.find((c) => x.type === 'badge' && c.id === x.id)!).filter(Boolean);
+    setBurst(Date.now()); try { navigator.vibrate?.(60); } catch { /* not supported */ }
+    const { openSheet, closeSheet, go } = useUi.getState();
+    openSheet(
+      <>
+        <motion.span initial={{ scale: 0.3 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 260, damping: 12 }}
+          className="mx-auto mt-2 grid size-24 place-items-center rounded-full bg-accent text-on-accent shadow-[0_0_0_12px] shadow-accent/25 dark:bg-primary dark:text-white">
+          {ms ? <Star size={44} /> : <Award size={44} />}
+        </motion.span>
+        {ms && ms.type === 'milestone' ? (
+          <>
+            <h2 className="text-center font-display text-[28px] font-extrabold">{ms.m === 100 ? 'Goal reached!' : `${ms.m}% milestone!`}</h2>
+            <p className="text-center text-muted">{ms.m === 100 ? `You did it: ${ms.name} is fully funded.` : `${ms.name} is ${ms.m}% of the way there. Showing up is what counts.`}</p>
+            {badges.length > 0 && <p className="text-center text-sm"><b>Also earned:</b> {badges.map((b) => b.name).join(', ')}</p>}
+            <Button onClick={closeSheet}>Keep going</Button>
+          </>
+        ) : (
+          <>
+            <h2 className="text-center font-display text-[28px] font-extrabold">Badge earned</h2>
+            <p className="text-center"><b>{badges[0]?.name}</b></p>
+            <p className="text-center text-muted">{badges[0]?.desc}.{badges.length > 1 ? ` Plus ${badges.length - 1} more.` : ''}</p>
+            <div className="grid grid-cols-2 gap-2"><Button variant="secondary" onClick={() => go('rewards')}>See badges</Button><Button onClick={closeSheet}>Nice</Button></div>
+          </>
+        )}
+      </>,
+    );
+  }, [queue, routeName, setBurst]);
+}
+
+export default function App() {
+  useTheme();
+  const { route, dir, unlocked, reset } = useUi();
+  const user = useApp((s) => s.user), offset = useApp((s) => s.offset), now = useApp((s) => s.now);
+  const [burst, setBurst] = useState(0);
+  useCelebrations(setBurst);
+
+  // On first load: an existing user goes to the PIN, a new one to the welcome screen.
+  useEffect(() => { if (useApp.getState().user) reset('pin', { mode: 'login' }); }, [reset]);
+
+  // Guard: private screens need an account and an unlocked session.
+  const needsLogin = !PUBLIC.includes(route.name) || (route.name === 'prefs' && !route.params.onb) || (route.name === 'pin' && ['auth', 'old', 'change', 'change2'].includes(String(route.params.mode)));
+  const blocked = needsLogin && (!user || !unlocked);
+  useEffect(() => { if (blocked) reset(user ? 'pin' : 'welcome', user ? { mode: 'login' } : {}); }, [blocked, user, reset]);
+
+  const Current = SCREENS[route.name];
+  const key = route.name + JSON.stringify(route.params);
+  return (
+    <div className="relative mx-auto flex h-dvh max-w-[440px] flex-col overflow-hidden bg-bg text-ink transition-colors sm:mt-5 sm:h-[min(920px,calc(100dvh-40px))] sm:rounded-[40px] sm:border sm:border-line sm:shadow-[0_40px_90px_-30px_rgba(0,0,0,.35)]">
+      {offset > 0 && unlocked && <div className="shrink-0 bg-accent py-1 text-center text-[11px] font-bold text-on-accent dark:bg-primary dark:text-white">Demo date: {fmtDate(now())} (+{offset} days)</div>}
+      <main className="no-scrollbar relative flex-1 overflow-y-auto overflow-x-hidden">
+        <AnimatePresence mode="popLayout" initial={false} custom={dir}>
+          <motion.div key={key} custom={dir} className="min-h-full"
+            initial={dir === 0 ? { opacity: 0, y: 8 } : { opacity: 0, x: dir * 36 }} animate={{ opacity: 1, x: 0, y: 0 }} exit={{ opacity: 0, x: dir * -24 }}
+            transition={{ duration: 0.28, ease: [0.2, 0.8, 0.2, 1] }}
+            onAnimationStart={() => document.querySelector('main')?.scrollTo({ top: 0 })}>
+            {!blocked && <Current />}
+          </motion.div>
+        </AnimatePresence>
+      </main>
+      {TABS.includes(route.name) && unlocked && <BottomNav />}
+      <Toast />
+      <Sheet />
+      <Confetti burst={burst} />
+    </div>
+  );
+}
