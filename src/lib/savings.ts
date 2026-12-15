@@ -1,10 +1,11 @@
 // Savings maths. Pure functions of the stored data and "now", so they are easy to test.
 import { DAY, fromYmd, monthKey, round2, sod, weekStart, ymd } from './format';
-import { FREE_WITHDRAWALS, FREQ } from './constants';
+import { FREQ } from './constants';
 import type { Freq, Persisted, Pocket, SpendCat, Tx } from '../store/types';
 
 export const DEPOSIT_KINDS = ['deposit', 'smart', 'roundup'] as const;
-export const isDeposit = (t: Tx) => (DEPOSIT_KINDS as readonly string[]).includes(t.kind);
+/** Money that really went into a pocket (failed payments don't count). */
+export const isDeposit = (t: Tx) => (DEPOSIT_KINDS as readonly string[]).includes(t.kind) && (t.status ?? 'successful') === 'successful';
 
 export const pct = (p: Pocket) => (p.target > 0 ? Math.min(100, Math.floor((p.saved / p.target) * 100)) : 0);
 export const total = (S: Persisted) => round2(S.pockets.reduce((a, p) => a + p.saved, 0));
@@ -60,21 +61,13 @@ export function missed(S: Persisted, now: number) {
   });
 }
 
-/* Withdrawal rules — always shown to the user BEFORE they confirm. */
-const lockedNow = (p: Pocket, now: number) => p.lock === 'locked' && !!p.date && sod(now) < fromYmd(p.date);
-export const freeLeft = (S: Persisted, now: number) => {
-  const month = monthKey(now);
-  const usedByTransactions = S.txns.filter((t) => t.kind === 'withdraw' && monthKey(t.ts) === month && (t.status ?? 'successful') !== 'failed').length;
-  const used = Math.max(S.wd[month] ?? 0, usedByTransactions);
-  return Math.max(0, FREE_WITHDRAWALS - used);
-};
-export const feeFor = (S: Persisted, p: Pocket, amt: number, now: number) =>
-  lockedNow(p, now) ? Math.max(100, Math.round(amt * 0.025)) : freeLeft(S, now) > 0 ? 0 : 100;
-export const rulesText = (S: Persisted, p: Pocket, now: number) =>
+/* Withdrawal rules: always shown BEFORE the person confirms. The server has the final say
+   (GET /pockets/:id/withdrawal-preview returns the exact fee and rules). */
+export const lockedNow = (p: Pocket, now: number) => p.lock === 'locked' && !!p.date && sod(now) < fromYmd(p.date);
+export const rulesText = (p: Pocket, now: number) =>
   lockedNow(p, now)
-    ? `Locked until ${new Date(fromYmd(p.date)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}. You can still withdraw early, but it costs 2.5% of the amount (at least ₦100). Withdrawals under ₦100,000 are instant; larger ones can take up to 24 hours.`
-    : `Withdrawals under ₦100,000 are instant and larger ones can take up to 24 hours. You get ${FREE_WITHDRAWALS} free withdrawals a month (${freeLeft(S, now)} left this month); after that each costs ₦100. No hidden charges.`;
-export const isEarly = (p: Pocket, now: number) => lockedNow(p, now);
+    ? `Locked until ${new Date(fromYmd(p.date)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}. You can't withdraw from this goal before then.`
+    : 'Withdraw any time. Any fee is shown before you confirm, and you approve every withdrawal with your PIN.';
 
 /* Badges: each is a goal with a live progress value. */
 export interface Challenge { id: string; name: string; desc: string; goal: number; money?: boolean; val: (S: Persisted, now: number) => number }

@@ -6,10 +6,11 @@ import { useEffect, useState, type ComponentType } from 'react';
 import { Button } from './components/ui/Button';
 import { Confetti, Sheet, Toast } from './components/ui/Overlays';
 import { CHALLENGES } from './lib/savings';
-import { fmtDate } from './lib/format';
+import { setOnUnauthorized, token, wakeServer } from './lib/api';
+import { sync } from './store/remote';
 import { useApp } from './store/app';
 import { TABS, useUi, type ScreenName } from './store/ui';
-import { Prefs, Processing, SignUp, Verify, Welcome } from './screens/Onboarding';
+import { Login, Prefs, Processing, SignUp, Verify, Welcome } from './screens/Onboarding';
 import { Pin } from './screens/Pin';
 import { Home } from './screens/Home';
 import { GoalNew, PocketDetail, Pockets, SmartSave } from './screens/Pockets';
@@ -18,12 +19,12 @@ import { Insights, Rewards } from './screens/Insights';
 import { EditProfile, Notes, Profile } from './screens/Profile';
 
 const SCREENS: Record<ScreenName, ComponentType> = {
-  welcome: Welcome, signup: SignUp, verify: Verify, pin: Pin, prefs: Prefs, processing: Processing,
+  welcome: Welcome, signup: SignUp, verify: Verify, login: Login, pin: Pin, prefs: Prefs, processing: Processing,
   home: Home, pockets: Pockets, insights: Insights, profile: Profile,
   pocket: PocketDetail, goalNew: GoalNew, smart: SmartSave, save: Save, withdraw: Withdraw, income: Income, spend: Spend,
   receipt: Receipt, activity: Activity, rewards: Rewards, notes: Notes, editProfile: EditProfile,
 };
-const PUBLIC: ScreenName[] = ['welcome', 'signup', 'verify', 'pin', 'prefs', 'processing'];
+const PUBLIC: ScreenName[] = ['welcome', 'signup', 'verify', 'login', 'pin', 'prefs', 'processing'];
 
 function useTheme() {
   const mode = useApp((s) => s.prefs.mode);
@@ -118,26 +119,61 @@ function useCelebrations(setBurst: (n: number) => void) {
   }, [queue, routeName, setBurst]);
 }
 
+/** The free server sleeps after 15 minutes. Wake it as soon as the app opens and tell the person if it is slow. */
+function useServer() {
+  const { setServer, unlocked } = useUi();
+  useEffect(() => {
+    let done = false;
+    const slow = setTimeout(() => { if (!done) setServer('waking'); }, 2500);
+    wakeServer().then((ok) => { done = true; clearTimeout(slow); setServer(ok ? 'ok' : 'down'); });
+    // When the login expires (after 8 hours), send the person to log in again.
+    setOnUnauthorized(() => { const ui = useUi.getState(); ui.setUnlocked(false); ui.reset('login', { expired: true }); });
+    return () => clearTimeout(slow);
+  }, [setServer]);
+  // While the app is open: refresh every minute and whenever the person comes back to the tab.
+  useEffect(() => {
+    if (!unlocked) return;
+    const refresh = () => { if (document.visibilityState === 'visible') sync().catch(() => { /* shown on the next action */ }); };
+    const t = setInterval(refresh, 60_000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', refresh); };
+  }, [unlocked]);
+}
+
+function ServerBanner() {
+  const { server, setServer } = useUi();
+  if (server === 'ok') return null;
+  const retry = () => { setServer('waking'); wakeServer().then((ok) => setServer(ok ? 'ok' : 'down')); };
+  return (
+    <div role="status" className={clsx('flex shrink-0 items-center justify-center gap-2 px-4 py-2 text-center text-xs font-bold', server === 'down' ? 'bg-danger-soft text-danger' : 'bg-accent text-on-accent dark:bg-primary dark:text-white')}>
+      {server === 'waking'
+        ? <><span className="size-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden="true" />Waking up the server… the first load can take up to a minute.</>
+        : <>Can't reach the server. <button className="underline" onClick={retry}>Try again</button></>}
+    </div>
+  );
+}
+
 export default function App() {
   useTheme();
+  useServer();
   const { route, dir, unlocked, reset } = useUi();
-  const user = useApp((s) => s.user), offset = useApp((s) => s.offset), now = useApp((s) => s.now);
+  const user = useApp((s) => s.user);
   const [burst, setBurst] = useState(0);
   useCelebrations(setBurst);
 
-  // On first load: an existing user goes to the PIN, a new one to the welcome screen.
-  useEffect(() => { if (useApp.getState().user) reset('pin', { mode: 'login' }); }, [reset]);
+  // On first load: someone still logged in goes to the PIN, everyone else to the welcome screen.
+  useEffect(() => { if (useApp.getState().user && token.get()) reset('pin', { mode: 'login' }); }, [reset]);
 
-  // Guard: private screens need an account and an unlocked session.
+  // Guard: private screens need an account, a login token and an unlocked session.
   const needsLogin = !PUBLIC.includes(route.name) || (route.name === 'prefs' && !route.params.onb) || (route.name === 'pin' && ['auth', 'old', 'change', 'change2'].includes(String(route.params.mode)));
   const blocked = needsLogin && (!user || !unlocked);
-  useEffect(() => { if (blocked) reset(user ? 'pin' : 'welcome', user ? { mode: 'login' } : {}); }, [blocked, user, reset]);
+  useEffect(() => { if (blocked) reset(user && token.get() ? 'pin' : 'welcome', user && token.get() ? { mode: 'login' } : {}); }, [blocked, user, reset]);
 
   const Current = SCREENS[route.name];
   const key = route.name + JSON.stringify(route.params);
   return (
     <div className="relative mx-auto flex h-dvh max-w-[440px] flex-col overflow-hidden bg-bg text-ink transition-colors sm:mt-5 sm:h-[min(920px,calc(100dvh-40px))] sm:rounded-[40px] sm:border sm:border-line sm:shadow-[0_40px_90px_-30px_rgba(0,0,0,.35)]">
-      {offset > 0 && unlocked && <div className="shrink-0 bg-accent py-1 text-center text-[11px] font-bold text-on-accent dark:bg-primary dark:text-white">Demo date: {fmtDate(now())} (+{offset} days)</div>}
+      <ServerBanner />
       <main className="no-scrollbar relative flex-1 overflow-y-auto overflow-x-hidden">
         <AnimatePresence mode="popLayout" initial={false} custom={dir}>
           <motion.div key={key} custom={dir} className="min-h-full"

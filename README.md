@@ -57,16 +57,20 @@ src/
     Pockets.tsx        Goals list, goal detail, PRD Flow 2 (new goal) and Flow 4 (SmartSave)
     Money.tsx          PRD Flow 3 (save), Flow 5 (withdraw), income, spending, receipt, activity
     Insights.tsx       Spending by category, limits, saved vs planned, round-ups, streaks and badges
-    Profile.tsx        Profile, appearance, personal details, notifications, demo tools
+    Profile.tsx        Profile, appearance, personal details, notifications, log out
 ```
 
 ## How things connect
 
 1. A **screen** reads data with `useApp()` and the current route with `useUi()`.
-2. It changes data only by calling an **action** in `store/app.ts` (for example `S.deposit(pocketId, amount, 'bank')`).
-3. It moves between screens with `useUi().go('pocket', { id })`, `back()` or `reset('home')`.
-4. Money actions that need approval go through `useUi().auth(fn, why)`, which shows the PIN screen first.
-5. Actions queue milestone and badge celebrations; `App.tsx` shows them when you are back on a normal screen.
+2. To change server data it calls a function in **`store/remote.ts`** (for example `await deposit(pocketId, 5000, 'bank', key)`).
+   Each function calls the server through `lib/api.ts`, then runs `sync()`, which fetches pockets, SmartSave rules,
+   history and notifications and hands them to `applyServer()` in `store/app.ts`.
+3. Things the server doesn't have yet (income, spending, budgets, round-up change, percentage SmartSave, badges) are
+   **actions in `store/app.ts`** and stay on the device.
+4. It moves between screens with `useUi().go('pocket', { id })`, `back()` or `reset('home')`.
+5. Money actions that need approval go through `useUi().auth(fn, why)`, which shows the PIN screen first and passes the PIN to `fn`.
+6. Milestones (from the server) and badges queue celebrations; `App.tsx` shows them when you are back on a normal screen.
 
 To add a screen: make the component in `screens/`, add its name to `ScreenName` in `store/ui.ts`, and register it in `SCREENS` in `App.tsx`.
 
@@ -84,14 +88,18 @@ Every colour is a semantic token (`bg`, `surface`, `ink`, `muted`, `primary`, `a
 | Insights and motivation | `screens/Home.tsx`, `screens/Insights.tsx`, `lib/savings.ts` |
 | Design system | `index.css`, `components/ui/*` |
 
-## Testing helpers (Profile screen)
+## The backend
 
-- **Demo: move time forward** — +1 day / week / month, to see SmartSave runs, missed-saving reminders and streaks.
-- **Demo: fill with a sample month** — adds income, spending, deposits and two limits so Insights has data.
-- Demo verification code: `482913`.
+- Server: https://github.com/umarmusisi/xtramonie-api (guide: `docs/FRONTEND_GUIDE.md`). Live: https://xtramonie-api.onrender.com/health
+- The app uses the live server by default. To use another one (for example the backend running on your laptop),
+  create a file `.env.local` with `VITE_API_URL=http://localhost:3000/api/v1` and restart `npm run dev`.
+- Money is sent in **kobo** (`toKobo` / `fromKobo` in `lib/api.ts`); screens always work in naira.
+- Deposits and withdrawals send an `Idempotency-Key`, made once per review screen, so a retry never charges twice.
+- The free server sleeps after 15 minutes: the app wakes it on start and shows a banner while it does.
+- Logins last 8 hours; after that the app sends the person to **Log in** and keeps their data.
+- Sign-up: the test server returns the 6-digit code (`devOtp`) and the Verify screen shows it, because no SMS is sent yet.
 
-## Moving to the real product
+## Testing tips
 
-- Replace the actions in `store/app.ts` with API calls of the same names; `processDue` (SmartSave) becomes a server job.
-- Keep money as integers (kobo) on the server.
-- Never store a PIN in the browser; use the real auth service.
+- Use a new email and phone number for each test account (the server rejects duplicates).
+- Payments are simulated by the server and always succeed.

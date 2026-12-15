@@ -71,7 +71,7 @@ export function Home() {
         <span className="text-xs text-muted">{planned ? (thisWeek >= planned ? 'Weekly plan done. Lovely.' : `${naira(planned - thisWeek)} to go this week`) : 'Create a goal to get a weekly plan.'}</span>
       </div>
 
-      {!S.firstDone && <div className="rounded-2xl bg-accent/30 px-4 py-3 text-sm font-medium dark:bg-primary/15">Start with as little as <b>₦2,000</b>. Create a goal, then make your first deposit.</div>}
+      {!S.firstDone && <div className="rounded-2xl bg-accent/30 px-4 py-3 text-sm font-medium dark:bg-primary/15">Start with as little as <b>₦1,000</b>. Create a goal, then make your first deposit.</div>}
 
       {missed(S, now).map((p) => {
         const s = suggest(p.target, p.saved, p.date, p.freq, now);

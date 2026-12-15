@@ -1,6 +1,6 @@
-// Account, appearance (Clean / Midnight), notifications and demo tools.
+// Account, appearance (Clean / Midnight), notifications, log out.
 import clsx from 'clsx';
-import { Award, Bell, ChevronRight, Clock, Fingerprint, Gift, HelpCircle, LogOut, Monitor, Moon, Pencil, ShieldCheck, SlidersHorizontal, Star, Sun, Trash2, Zap, PieChart } from 'lucide-react';
+import { Award, Bell, ChevronRight, Fingerprint, HelpCircle, LogOut, Monitor, Moon, Pencil, ShieldCheck, SlidersHorizontal, Star, Sun, Trash2, Zap, PieChart } from 'lucide-react';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Field';
@@ -8,7 +8,9 @@ import { Empty, Screen, TopBar } from '../components/ui/Layout';
 import { Switch } from '../components/ui/Choice';
 import { dayLabel } from '../components/TxList';
 import { INCOME, FREQ } from '../lib/constants';
-import { clock, fmtDate, initials, maskPhone } from '../lib/format';
+import { clock, initials, maskPhone } from '../lib/format';
+import { token } from '../lib/api';
+import { markAllRead } from '../store/remote';
 import { useApp } from '../store/app';
 import { useUi } from '../store/ui';
 import type { Mode, NoteKind } from '../store/types';
@@ -25,7 +27,7 @@ function Row({ icon, label, sub, onClick, danger }: { icon: ReactNode; label: st
 }
 
 export function Profile() {
-  const S = useApp(), ui = useUi(), now = S.now();
+  const S = useApp(), ui = useUi();
   if (!S.user) return null;
   const mode = S.prefs.mode;
   return (
@@ -69,45 +71,28 @@ export function Profile() {
         <Row icon={<HelpCircle size={20} />} label="Fees and withdrawal rules" onClick={() => ui.openSheet(<Help />)} />
       </div>
       <div className="card gap-0 overflow-hidden p-0">
-        <Row icon={<Clock size={20} />} label="Demo: move time forward" sub={S.offset ? `App date: ${fmtDate(now)}` : 'Test SmartSave, reminders and streaks'} onClick={() => ui.openSheet(<TimeTravel />)} />
-        <Row icon={<Gift size={20} />} label="Demo: fill with a sample month" sub="Adds income, spending, savings and two limits" onClick={() => { S.seedMonth(); ui.reset('home'); ui.showToast('Sample month added'); }} />
+        <Row icon={<LogOut size={20} />} label="Log out" onClick={() => { token.clear(); ui.setUnlocked(false); ui.reset('welcome'); ui.showToast('Logged out'); }} />
+        <Row danger icon={<Trash2 size={20} />} label="Remove from this device" onClick={() => ui.openSheet(<DeleteAll />)} />
       </div>
-      <div className="card gap-0 overflow-hidden p-0">
-        <Row icon={<LogOut size={20} />} label="Log out" onClick={() => { ui.setUnlocked(false); ui.reset('pin', { mode: 'login' }); ui.showToast('Logged out'); }} />
-        <Row danger icon={<Trash2 size={20} />} label="Delete account and data" onClick={() => ui.openSheet(<DeleteAll />)} />
-      </div>
-      <p className="text-center text-xs text-muted">Xtramonie demo · Real deposits need a licensed custody and payments partner first.</p>
+      <p className="text-center text-xs text-muted">Xtramonie test version · Payments are simulated. Real deposits need a licensed custody and payments partner first.</p>
     </section>
   );
 }
 
 function Help() {
   const close = useUi((s) => s.closeSheet);
-  const items = [['Saving', 'Always free. Your first deposit starts from ₦2,000; after that, any amount from ₦100.'], ['Flexible pockets', 'Withdraw any time, instantly. 3 free withdrawals a month across your account, then ₦100 each.'], ['Locked pockets', 'Locked until the goal date. Withdrawing early costs 2.5% (at least ₦100). After the date, withdrawals are free.'], ['SmartSave and round-ups', 'Pause, edit or stop whenever you like. Missing a save never costs anything.'], ['Is this real money?', 'No. This is a demo; real deposits need a licensed custody and payments partner.']];
+  const items = [['Saving', 'Always free. Save any amount from ₦1,000.'], ['Flexible pockets', 'Withdraw any time, instantly. Any fee is shown before you confirm.'], ['Locked pockets', 'No withdrawals until the goal date. After the date, withdraw as usual.'], ['SmartSave and round-ups', 'Pause, edit or stop whenever you like. Missing a save never costs anything. Round-ups collect your spare change and save it once it reaches ₦1,000.'], ['Is this real money?', 'No. Payments are simulated in this test version; real deposits need a licensed custody and payments partner.']];
   return (<><h2 className="font-display text-xl font-extrabold">Fees and withdrawal rules</h2>{items.map(([q, a]) => <div key={q}><b className="font-display">{q}</b><p className="text-sm text-muted">{a}</p></div>)}<Button onClick={close}>Got it</Button></>);
-}
-
-function TimeTravel() {
-  const S = useApp(), ui = useUi();
-  const jump = (d: number) => { const ran = S.jump(d); ui.reset('home'); ui.showToast(ran ? `SmartSave ran ${ran} time${ran > 1 ? 's' : ''} · ${fmtDate(S.now())}` : `App date: ${fmtDate(useApp.getState().now())}`); };
-  return (
-    <>
-      <h2 className="font-display text-xl font-extrabold">Move time forward</h2>
-      <p className="text-sm text-muted">For testing. SmartSave runs, missed-saving reminders and streaks follow the app date.</p>
-      {[[1, '1 day'], [7, '1 week'], [30, '1 month']].map(([d, l]) => <Button key={d} variant="secondary" onClick={() => jump(d as number)}>+ {l}</Button>)}
-      {S.offset ? <Button variant="danger" onClick={() => jump(0)}>Back to the real date</Button> : null}
-    </>
-  );
 }
 
 function DeleteAll() {
   const wipe = useApp((s) => s.wipe), ui = useUi();
   return (
     <>
-      <h2 className="font-display text-xl font-extrabold">Delete account?</h2>
-      <p className="text-muted">This removes your profile, pockets and history from this browser. It cannot be undone.</p>
-      <Button variant="danger" onClick={() => { wipe(); ui.setUnlocked(false); ui.reset('welcome'); ui.showToast('All data deleted'); }}>Delete everything</Button>
-      <Button variant="secondary" onClick={ui.closeSheet}>Keep my account</Button>
+      <h2 className="font-display text-xl font-extrabold">Remove from this device?</h2>
+      <p className="text-muted">This logs you out and clears this browser (your PIN, income and spending notes). Your account and savings stay safe on the server: log in again any time.</p>
+      <Button variant="danger" onClick={() => { token.clear(); wipe(); ui.setUnlocked(false); ui.reset('welcome'); ui.showToast('Removed from this device'); }}>Remove</Button>
+      <Button variant="secondary" onClick={ui.closeSheet}>Cancel</Button>
     </>
   );
 }
@@ -132,6 +117,7 @@ export function EditProfile() {
         <Field label="Full name" autoComplete="name" value={f.name} error={err.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
         <Field label="Email" type="email" autoComplete="email" value={f.email} error={err.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
         <Field label="Phone number" prefix="+234" inputMode="tel" maxLength={11} value={f.phone} error={err.phone} onChange={(e) => setF({ ...f, phone: e.target.value.replace(/\D/g, '') })} />
+        <p className="text-xs text-muted">Saved on this device. To change the email you log in with, ask the team.</p>
         <Button type="submit">Save changes</Button>
       </form>
     </Screen>
@@ -142,7 +128,7 @@ const NOTE_ICON: Record<NoteKind, [typeof Star, string]> = { win: [Star, 'bg-acc
 
 export function Notes() {
   const S = useApp(), now = S.now();
-  useEffect(() => { S.readNotes(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { markAllRead().catch(() => { /* try again next time */ }); }, []);
   return (
     <Screen>
       <TopBar title="Notifications" />

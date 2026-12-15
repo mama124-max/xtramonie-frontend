@@ -14,7 +14,7 @@
     <script>
       // Pick light (Clean) or dark (Midnight) before the first paint, so the screen never flashes.
       try {
-        var s = JSON.parse(localStorage.getItem('xtramonie-v3') || '{}');
+        var s = JSON.parse(localStorage.getItem('xtramonie-v4') || '{}');
         var m = (s.state && s.state.prefs && s.state.prefs.mode) || 'system';
         var dark = m === 'dark' || (m === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.dataset.theme = dark ? 'midnight' : 'clean';

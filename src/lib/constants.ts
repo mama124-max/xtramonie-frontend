@@ -1,15 +1,13 @@
 import {
   ShieldCheck, House, GraduationCap, Laptop, Plane, Store, Star, Wallet,
   UtensilsCrossed, Bus, Smartphone, Receipt, ShoppingBag, PartyPopper, Heart, Ellipsis,
-  Landmark, CreditCard, Hash, Briefcase, Zap, BookOpen, type LucideIcon,
+  Landmark, CreditCard, Briefcase, Zap, BookOpen, type LucideIcon,
 } from 'lucide-react';
 import type { Freq, Income, PocketCat, Source, SpendCat } from '../store/types';
 
-export const FIRST_MIN = 2000;   // PRD: start with as little as ₦2,000
-export const MIN = 100;
+export const FIRST_MIN = 1000;   // team decision (Dec 2026): everyone can start with ₦1,000, the server minimum
+export const MIN = 1000;        // the server's minimum deposit and SmartSave amount
 export const MAX = 5_000_000;
-export const OTP = '482913';     // demo verification code
-export const FREE_WITHDRAWALS = 3;
 
 export const CATS: Record<PocketCat, { label: string; icon: LucideIcon; suggest: string }> = {
   emergency: { label: 'Emergency', icon: ShieldCheck, suggest: 'Emergency fund' },
@@ -30,8 +28,8 @@ export const FREQ: Record<Freq, { label: string; days: number; unit: string }> =
 
 export const SOURCES: Record<Source, { label: string; icon: LucideIcon; sub: string }> = {
   bank: { label: 'Bank transfer', icon: Landmark, sub: 'From your bank app' },
-  card: { label: 'Debit card', icon: CreditCard, sub: 'Card ending 4021 (demo)' },
-  ussd: { label: 'USSD', icon: Hash, sub: 'Dial a short code' },
+  card: { label: 'Debit card', icon: CreditCard, sub: 'Card ending 4021 (test)' },
+  wallet: { label: 'Wallet', icon: Wallet, sub: 'Your mobile money wallet' },
 };
 
 export const INCOME: Record<Income, { label: string; sub: string; icon: LucideIcon; freq: Freq }> = {

@@ -1,18 +1,19 @@
-// The app's data and every rule that changes it. Screens call these actions; they never edit state directly.
-// In the real product each action becomes an API call with the same name.
+// The app's data. Pockets, transactions and notifications come from the server: store/remote.ts
+// fetches them and hands them to applyServer(). Income, spending, budgets, round-up change and
+// badges are only kept on this device (the server doesn't have them yet).
 import { create } from 'zustand';
 import { persist, createJSONStorage, type StateStorage } from 'zustand/middleware';
-import { DAY, addPeriod, firstName, makeRef, monthKey, naira, round2, sod, uid, ymd } from '../lib/format';
-import { FREQ, SOURCES, SPEND } from '../lib/constants';
-import { CHALLENGES, amountRuleOn, monthSpend, pct } from '../lib/savings';
-import type { Celebration, Freq, NoteKind, Persisted, Pocket, PocketCat, Prefs, Rule, SpendCat, Tx, User } from './types';
+import { firstName, monthKey, naira, round2, uid, ymd } from '../lib/format';
+import { SPEND } from '../lib/constants';
+import { CHALLENGES, isDeposit, monthSpend } from '../lib/savings';
+import type { Celebration, NoteKind, Persisted, Pocket, Prefs, Rule, SpendCat, Tx, User, Note } from './types';
 
-export const STORAGE_KEY = 'xtramonie-v3';
+export const STORAGE_KEY = 'xtramonie-v4';
 
 const fresh = (): Persisted => ({
   user: null, pin: '',
-  prefs: { income: 'irregular', freq: 'weekly', mode: 'system', biometrics: false, roundup: { on: false, to: 100, pocket: null } },
-  pockets: [], txns: [], budgets: {}, badges: [], alerts: {}, notes: [], unread: 0, offset: 0, firstDone: false, wd: {},
+  prefs: { income: 'irregular', freq: 'weekly', mode: 'system', biometrics: false, roundup: { on: false, to: 100, pocket: null, pending: 0 } },
+  pockets: [], txns: [], budgets: {}, badges: [], alerts: {}, notes: [], unread: 0, firstDone: false, roundups: [],
 });
 
 // localStorage can be missing or throw (private mode, sandboxed frames): never let that crash the app.
@@ -21,6 +22,9 @@ const safeStorage: StateStorage = {
   setItem: (k, v) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } },
   removeItem: (k) => { try { localStorage.removeItem(k); } catch { /* ignore */ } },
 };
+
+/** What the server sent, already turned into app shapes by store/remote.ts. */
+export interface ServerData { pockets: Pocket[]; txns: Tx[]; notes: Note[] }
 
 interface Actions {
   now: () => number;
@@ -31,97 +35,54 @@ interface Actions {
   updateUser: (u: User) => void;
   setPin: (pin: string) => void;
   setPrefs: (p: Partial<Prefs>) => void;
-  createGoal: (g: { name: string; cat: PocketCat; target: number; date: string; freq: Freq; lock: 'flex' | 'locked' }) => Pocket;
-  deletePocket: (id: string) => void;
+  /** Replace server data with a fresh copy. celebrate: show milestones and badges reached since the last copy. */
+  applyServer: (d: ServerData, celebrate: boolean) => void;
+  /** Percentage SmartSave rules live on this device (the server only has fixed amounts). */
+  setLocalRule: (pocketId: string, rule: Rule | null) => void;
   snooze: (id: string) => void;
-  deposit: (pocketId: string, amt: number, source: keyof typeof SOURCES) => Tx;
-  withdraw: (pocketId: string, amt: number, fee: number) => Tx;
-  settleWithdrawal: (id: string, ok: boolean) => void;
-  setRule: (pocketId: string, rule: Rule | null) => number;
-  toggleRule: (pocketId: string) => void;
-  runNow: (pocketId: string) => void;
-  logIncome: (amt: number, type: string) => string[];
-  logSpend: (cat: SpendCat, amt: number, memo: string) => string[];
+  logIncome: (amt: number, type: string) => void;
+  /** Logs spending. Returns messages to show, and how much spare change is ready to deposit (0 if not enough yet). */
+  logSpend: (cat: SpendCat, amt: number, memo: string) => { msgs: string[]; roundupReady: number };
+  /** After the round-up deposit went through: take it off the pending change and remember the transaction. */
+  roundupDone: (amount: number, txId: string) => void;
   setBudgets: (b: Partial<Record<SpendCat, number>>) => void;
-  processDue: () => number;
   readNotes: () => void;
-  jump: (days: number) => number;
-  seedMonth: () => void;
   wipe: () => void;
 }
 
 type State = Persisted & Actions;
 
+const countUnread = (notes: Note[]) => notes.filter((n) => !n.read).length;
+
 export const useApp = create<State>()(
   persist(
     (set, get) => {
-      const now = () => Date.now() + (get().offset || 0) * DAY;
+      const now = () => Date.now();
 
-      // Small helpers that mutate a draft copy, then commit once.
       const note = (S: Persisted, text: string, kind: NoteKind = 'info') => {
-        S.notes = [{ id: uid(), ts: now(), text, kind }, ...S.notes].slice(0, 80);
-        S.unread += 1;
-      };
-      const addTx = (S: Persisted, t: Omit<Tx, 'id' | 'ref' | 'ts'> & { ts?: number }) => {
-        const tx: Tx = { id: uid(), ref: makeRef(), ts: t.ts ?? now(), ...t } as Tx;
-        S.txns = [tx, ...S.txns];
-        return tx;
+        S.notes = [{ id: uid(), ts: now(), text, kind, read: false, local: true }, ...S.notes].slice(0, 120);
+        S.unread = countUnread(S.notes);
       };
       const draft = (): Persisted => {
         const s = get();
         return {
           user: s.user, pin: s.pin, prefs: { ...s.prefs, roundup: { ...s.prefs.roundup } },
-          pockets: s.pockets.map((p) => ({ ...p, ms: [...p.ms], rule: p.rule ? { ...p.rule } : null })),
-          txns: s.txns, budgets: { ...s.budgets }, badges: [...s.badges], alerts: { ...s.alerts }, notes: s.notes,
-          unread: s.unread, offset: s.offset, firstDone: s.firstDone, wd: { ...s.wd },
+          pockets: s.pockets, txns: s.txns, budgets: { ...s.budgets }, badges: [...s.badges], alerts: { ...s.alerts },
+          notes: s.notes, unread: s.unread, firstDone: s.firstDone, roundups: [...s.roundups],
         };
       };
       const queued: Celebration[] = [];
-      const checkBadges = (S: Persisted) => {
+      const checkBadges = (S: Persisted, celebrate = true) => {
         for (const c of CHALLENGES) {
           if (!S.badges.includes(c.id) && c.val(S, now()) >= c.goal) {
             S.badges = [...S.badges, c.id];
-            queued.push({ type: 'badge', id: c.id });
-            note(S, `Badge earned: ${c.name}.`, 'win');
+            if (celebrate) { queued.push({ type: 'badge', id: c.id }); note(S, `Badge earned: ${c.name}.`, 'win'); }
           }
         }
       };
-      const commit = (S: Persisted) => { checkBadges(S); set({ ...S, queue: [...get().queue, ...queued.splice(0)] }); };
-
-      /** Add money to a pocket and queue any milestone it crosses. */
-      const contribute = (S: Persisted, p: Pocket, amt: number, kind: Tx['kind'], extra: Partial<Tx> = {}) => {
-        const before = pct(p);
-        p.saved = round2(p.saved + amt);
-        const tx = addTx(S, { kind, pocket: p.id, title: p.name, amt, sub: '', ...extra });
-        if (p.target) {
-          const after = pct(p);
-          for (const m of [25, 50, 75, 100]) {
-            if (before < m && after >= m && !p.ms.includes(m)) {
-              p.ms.push(m);
-              queued.push({ type: 'milestone', name: p.name, m });
-              note(S, m === 100 ? `Goal reached: ${p.name}! You saved ${naira(p.target)}.` : `Milestone: ${p.name} is ${m}% done. Keep going!`, 'win');
-            }
-          }
-          if (after >= 100 && amountRuleOn(p) && p.rule) { p.rule.active = false; note(S, `SmartSave for ${p.name} is paused because the goal is complete.`, 'smart'); }
-        }
-        S.firstDone = true;
-        return tx;
-      };
-      const runDue = (S: Persisted) => {
-        if (!S.user) return 0;
-        const today = sod(now());
-        let ran = 0;
-        for (const p of S.pockets) {
-          let n = 0;
-          while (p.rule && p.rule.type === 'amount' && p.rule.active && p.rule.next <= today && n < 120) {
-            const r = p.rule;
-            contribute(S, p, r.amount, 'smart', { ts: r.next + 9 * 3_600_000, sub: `SmartSave · ${FREQ[r.freq].label.toLowerCase()}`, rows: [['Funding', SOURCES[r.source].label]] });
-            note(S, `SmartSave put ${naira(r.amount)} into ${p.name}.`, 'smart');
-            r.next = addPeriod(r.next, r.freq); n++; ran++;
-          }
-        }
-        if (ran) S.txns = [...S.txns].sort((a, b) => b.ts - a.ts);
-        return ran;
+      const commit = (S: Persisted, celebrate = true) => {
+        checkBadges(S, celebrate);
+        set({ ...S, queue: [...get().queue, ...queued.splice(0)] });
       };
 
       return {
@@ -131,110 +92,67 @@ export const useApp = create<State>()(
         takeQueue: () => { const q = get().queue; set({ queue: [] }); return q; },
 
         createAccount: (user, pin, prefs) => {
-          const S = { ...fresh(), user, pin, prefs: { ...prefs, biometrics: prefs.biometrics ?? false, roundup: { ...prefs.roundup } } };
-          const flex: Pocket = { id: uid(), name: 'Flex pocket', cat: 'flex', target: 0, date: '', freq: prefs.freq, lock: 'flex', saved: 0, created: now(), rule: null, ms: [] };
-          S.pockets = [flex];
-          S.prefs.roundup.pocket = flex.id;
+          const S = { ...fresh(), user, pin, prefs: { ...prefs, biometrics: prefs.biometrics ?? false, roundup: { ...fresh().prefs.roundup } } };
           note(S, `Welcome to Xtramonie, ${firstName(user.name)}! Create a goal and make your first deposit to start your streak.`);
           set({ ...S, queue: [] });
         },
         updateUser: (u) => set({ user: u }),
-        setPin: (pin) => { const S = draft(); S.pin = pin; note(S, 'Your PIN was changed.'); commit(S); },
+        setPin: (pin) => set({ pin }),
         setPrefs: (p) => { const S = draft(); S.prefs = { ...S.prefs, ...p }; commit(S); },
 
-        createGoal: (g) => {
+        applyServer: (d, celebrate) => {
           const S = draft();
-          const p: Pocket = { id: uid(), ...g, saved: 0, created: now(), rule: null, ms: [] };
-          S.pockets.push(p);
-          note(S, `New goal: ${p.name}. You can turn on SmartSave so it fills itself.`);
-          commit(S);
-          return p;
-        },
-        deletePocket: (id) => {
-          const S = draft();
-          const p = S.pockets.find((x) => x.id === id)!, flex = S.pockets.find((x) => x.cat === 'flex')!;
-          if (p.saved > 0) { flex.saved = round2(flex.saved + p.saved); addTx(S, { kind: 'deposit', pocket: flex.id, title: flex.name, amt: p.saved, sub: 'Moved from ' + p.name }); }
-          S.txns = S.txns.map((t) => (t.pocket === id ? { ...t, pocket: null } : t));
-          if (S.prefs.roundup.pocket === id) S.prefs.roundup.pocket = flex.id;
-          S.pockets = S.pockets.filter((x) => x.id !== id);
-          commit(S);
-        },
-        snooze: (id) => { const S = draft(); const p = S.pockets.find((x) => x.id === id); if (p) p.snooze = ymd(now()); commit(S); },
-
-        deposit: (pocketId, amt, source) => {
-          const S = draft(); const p = S.pockets.find((x) => x.id === pocketId)!;
-          const tx = contribute(S, p, amt, 'deposit', { sub: 'Deposit · ' + SOURCES[source].label, rows: [['Paid with', SOURCES[source].label], ['Fee', 'Free']] });
-          note(S, `You saved ${naira(amt)} into ${p.name}.`);
-          commit(S); return tx;
-        },
-        withdraw: (pocketId, amt, fee) => {
-          const S = draft(); const p = S.pockets.find((x) => x.id === pocketId)!;
-          p.saved = round2(p.saved - amt);
-          const k = monthKey(now()); S.wd[k] = (S.wd[k] ?? 0) + 1;
-          note(S, `${naira(amt - fee)} is on its way to your bank from ${p.name}.`);
-          const tx = addTx(S, { kind: 'withdraw', pocket: p.id, title: p.name, amt, sub: 'Withdrawal to bank', status: amt >= 100_000 ? 'pending' : 'successful', rows: [['To', 'Your bank account (demo)'], ['Fee', fee ? naira(fee) : 'Free'], ['You receive', naira(amt - fee)]] });
-          commit(S); return tx;
-        },
-        settleWithdrawal: (id, ok) => {
-          const S = draft(); const tx = S.txns.find((x) => x.id === id);
-          if (!tx || tx.kind !== 'withdraw' || tx.status !== 'pending') return;
-          if (ok) {
-            tx.status = 'successful';
-            note(S, `${naira(tx.amt)} arrived in your bank account.`, 'win');
-          } else {
-            tx.status = 'failed';
-            const p = S.pockets.find((x) => x.id === tx.pocket);
-            if (p) {
-              S.pockets = S.pockets.map((x) => x.id === p.id
-                ? { ...x, saved: round2(x.saved + tx.amt) }
-                : x);
+          const old = new Map(S.pockets.map((p) => [p.id, p]));
+          // Keep what only this device knows: snoozed reminders and percentage rules.
+          S.pockets = d.pockets.map((p) => {
+            const o = old.get(p.id);
+            if (!o) return p;
+            return { ...p, snooze: o.snooze, rule: p.rule ?? (o.rule?.type === 'percent' ? o.rule : null) };
+          });
+          if (celebrate) {
+            for (const p of S.pockets) {
+              const o = old.get(p.id);
+              const fresh = p.ms.filter((m) => o && !o.ms.includes(m));
+              if (fresh.length) queued.push({ type: 'milestone', name: p.name, m: Math.max(...fresh) });
             }
-            const k = monthKey(tx.ts);
-            S.wd[k] = Math.max(0, (S.wd[k] ?? 0) - 1);
-            note(S, `${naira(tx.amt)} withdrawal failed. The full amount was returned to ${tx.title}.`, 'alert');
           }
+          const tagged = new Set(S.roundups);
+          const serverTx = d.txns.map((t) => (tagged.has(t.id) ? { ...t, kind: 'roundup' as const, sub: 'Round-up · spare change' } : t));
+          const localTx = S.txns.filter((t) => t.kind === 'income' || t.kind === 'spend');
+          S.txns = [...serverTx, ...localTx].sort((a, b) => b.ts - a.ts);
+          // Server notes keep their read state; this device's own notes stay too.
+          S.notes = [...d.notes, ...S.notes.filter((n) => n.local)].sort((a, b) => b.ts - a.ts).slice(0, 120);
+          S.unread = countUnread(S.notes);
+          S.firstDone = S.txns.some(isDeposit);
+          if (S.prefs.roundup.pocket && !S.pockets.some((p) => p.id === S.prefs.roundup.pocket)) {
+            S.prefs.roundup.pocket = S.pockets.find((p) => p.cat === 'flex')?.id ?? null;
+          }
+          commit(S, celebrate);
+        },
+        setLocalRule: (pocketId, rule) => {
+          const S = draft();
+          S.pockets = S.pockets.map((p) => (p.id === pocketId ? { ...p, rule } : p));
           commit(S);
         },
-
-        setRule: (pocketId, rule) => {
-          const S = draft(); const p = S.pockets.find((x) => x.id === pocketId)!;
-          p.rule = rule;
-          if (rule) note(S, `SmartSave is on for ${p.name}: ${rule.type === 'amount' ? naira(rule.amount) + ' ' + FREQ[rule.freq].label.toLowerCase() : rule.percent + '% of each income'}. Pause or edit it any time.`, 'smart');
-          const ran = runDue(S); commit(S); return ran;
-        },
-        toggleRule: (pocketId) => {
-          const S = draft(); const p = S.pockets.find((x) => x.id === pocketId)!;
-          if (!p.rule) return;
-          p.rule.active = !p.rule.active;
-          if (p.rule.active && p.rule.type === 'amount' && p.rule.next < sod(now())) p.rule.next = sod(now());
-          note(S, `SmartSave for ${p.name} ${p.rule.active ? 'resumed' : 'paused'}.`, 'smart');
-          runDue(S); commit(S);
-        },
-        runNow: (pocketId) => {
-          const S = draft(); const p = S.pockets.find((x) => x.id === pocketId)!;
-          if (p.rule?.type === 'amount') { p.rule.next = sod(now()); runDue(S); commit(S); }
-        },
+        snooze: (id) => { const S = draft(); S.pockets = S.pockets.map((p) => (p.id === id ? { ...p, snooze: ymd(now()) } : p)); commit(S); },
 
         logIncome: (amt, type) => {
-          const S = draft(); const moved: string[] = [];
-          addTx(S, { kind: 'income', title: type, sub: 'Income logged', amt, pocket: null });
-          for (const p of S.pockets) {
-            if (p.rule && p.rule.active && p.rule.type === 'percent') {
-              const s = round2((amt * p.rule.percent) / 100);
-              if (s > 0) { contribute(S, p, s, 'smart', { sub: `SmartSave · ${p.rule.percent}% of ${type.toLowerCase()}`, rows: [['From income', naira(amt)], ['Rule', p.rule.percent + '%']] }); moved.push(`${naira(s)} → ${p.name}`); }
-            }
-          }
-          if (moved.length) note(S, `SmartSave moved ${moved.join(', ')} from your ${naira(amt)} ${type.toLowerCase()}.`, 'smart');
-          commit(S); return moved;
+          const S = draft();
+          S.txns = [{ id: uid(), ref: 'On this device', ts: now(), kind: 'income', title: type, sub: 'Income logged', amt, pocket: null } as Tx, ...S.txns];
+          commit(S);
         },
         logSpend: (cat, amt, memo) => {
           const S = draft(); const msgs: string[] = [];
-          addTx(S, { kind: 'spend', cat, title: SPEND[cat].label, sub: memo || 'Spending', amt, pocket: null });
+          S.txns = [{ id: uid(), ref: 'On this device', ts: now(), kind: 'spend', cat, title: SPEND[cat].label, sub: memo || 'Spending', amt, pocket: null } as Tx, ...S.txns];
+          let roundupReady = 0;
           const r = S.prefs.roundup;
           if (r.on) {
-            const p = S.pockets.find((x) => x.id === r.pocket) ?? S.pockets.find((x) => x.cat === 'flex')!;
             const diff = round2(Math.ceil(amt / r.to) * r.to - amt);
-            if (diff > 0) { contribute(S, p, diff, 'roundup', { sub: 'Round-up · ' + SPEND[cat].label.toLowerCase(), rows: [['Spent', naira(amt)], ['Rounded to', naira(amt + diff)]] }); msgs.push(`Round-up saved ${naira(diff)} to ${p.name}`); }
+            if (diff > 0) {
+              r.pending = round2((r.pending ?? 0) + diff);
+              msgs.push(`${naira(diff)} spare change put aside (${naira(r.pending)} so far)`);
+              if (r.pending >= 1000) roundupReady = Math.floor(r.pending);
+            }
           }
           const lim = S.budgets[cat];
           if (lim) {
@@ -242,7 +160,15 @@ export const useApp = create<State>()(
             if (m > lim && !S.alerts[k + ':100']) { S.alerts[k + ':100'] = true; const t = `Over your ${label} limit: ${naira(m)} of ${naira(lim)} this month.`; note(S, t, 'alert'); msgs.push(t); }
             else if (m >= lim * 0.8 && m <= lim && !S.alerts[k + ':80']) { S.alerts[k + ':80'] = true; const t = `Heads up: ${Math.round((m / lim) * 100)}% of your ${label} limit is used.`; note(S, t, 'alert'); msgs.push(t); }
           }
-          commit(S); return msgs;
+          commit(S);
+          return { msgs, roundupReady };
+        },
+        roundupDone: (amount, txId) => {
+          const S = draft();
+          S.prefs.roundup.pending = round2(Math.max(0, (S.prefs.roundup.pending ?? 0) - amount));
+          S.roundups = [...S.roundups, txId];
+          S.txns = S.txns.map((t) => (t.id === txId ? { ...t, kind: 'roundup', sub: 'Round-up · spare change' } : t));
+          commit(S);
         },
         setBudgets: (b) => {
           const S = draft();
@@ -251,25 +177,7 @@ export const useApp = create<State>()(
           }
           S.budgets = b; commit(S);
         },
-
-        processDue: () => { const S = draft(); const ran = runDue(S); commit(S); return ran; },
-        readNotes: () => set({ unread: 0 }),
-        jump: (days) => { const S = draft(); S.offset = days === 0 ? 0 : S.offset + days; set({ offset: S.offset }); const T = draft(); const ran = runDue(T); commit(T); return ran; },
-
-        seedMonth: () => {
-          const S = draft(), t0 = sod(now()), H = 3_600_000, at = (d: number, h: number) => t0 - d * DAY + h * H;
-          let goal = S.pockets.find((p) => p.cat !== 'flex');
-          if (!goal) { goal = { id: uid(), name: 'Emergency fund', cat: 'emergency', target: 150000, date: ymd(t0 + 150 * DAY), freq: 'weekly', lock: 'flex', saved: 0, created: t0 - 30 * DAY, rule: null, ms: [] }; S.pockets.push(goal); }
-          goal.created = Math.min(goal.created, t0 - 30 * DAY);
-          ([[28, 180000, 'Client payment'], [14, 65000, 'Client payment'], [3, 40000, 'Sales']] as const).forEach(([d, a, k]) => addTx(S, { kind: 'income', title: k, sub: 'Income logged', amt: a, pocket: null, ts: at(d, 10) }));
-          ([['food', 3500, 'Lunch'], ['transport', 1800, 'Ride'], ['data', 2500, 'Data bundle'], ['food', 6200, 'Groceries'], ['fun', 8000, 'Cinema'], ['transport', 1200, 'Bus'], ['bills', 15000, 'Electricity'], ['food', 2800, 'Suya'], ['shopping', 12500, 'Shoes'], ['family', 10000, 'Mum'], ['food', 4100, 'Dinner'], ['transport', 2500, 'Keke']] as const)
-            .forEach(([c, a, m], i) => addTx(S, { kind: 'spend', cat: c, title: SPEND[c].label, sub: m, amt: a, pocket: null, ts: at(27 - i * 2, 13) }));
-          [[27, 20000], [20, 8000], [13, 15000], [6, 6000], [1, 5000]].forEach(([d, a]) => contribute(S, goal!, a, 'deposit', { ts: at(d, 18), sub: 'Deposit · Bank transfer', rows: [['Paid with', 'Bank transfer']] }));
-          S.budgets = { food: 20000, transport: 10000, ...S.budgets };
-          S.txns = [...S.txns].sort((a, b) => b.ts - a.ts);
-          checkBadges(S); queued.splice(0);
-          set({ ...S, queue: [] });
-        },
+        readNotes: () => { const notes = get().notes.map((n) => (n.read ? n : { ...n, read: true })); set({ notes, unread: 0 }); },
         wipe: () => { safeStorage.removeItem(STORAGE_KEY); set({ ...fresh(), queue: [] }); },
       };
     },

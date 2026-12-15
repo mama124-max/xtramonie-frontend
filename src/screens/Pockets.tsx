@@ -1,7 +1,7 @@
 // Pockets, a pocket's detail, PRD Flow 2 (create a goal) and Flow 4 (SmartSave).
 import { useMemo, useState, type FormEvent } from 'react';
 import { ArrowUpRight, Clock, Lock, LockOpen, Pause, Pencil, Play, Plus, Trash2, Zap } from 'lucide-react';
-import { Button, LinkButton } from '../components/ui/Button';
+import { Button } from '../components/ui/Button';
 import { Chip, OptionCard } from '../components/ui/Choice';
 import { Field } from '../components/ui/Field';
 import { Card, Empty, Hint, Rows, Screen, TopBar } from '../components/ui/Layout';
@@ -12,8 +12,9 @@ import { CATS, FIRST_MIN, FREQ, MAX, MIN, SOURCES } from '../lib/constants';
 import { DAY, cleanAmount, fmtDate, fromYmd, naira, readNum, sod, ymd } from '../lib/format';
 import { pct, projection, rulesText, suggest, total } from '../lib/savings';
 import { useApp } from '../store/app';
+import { createGoal, deletePocket, saveRule, toggleRule } from '../store/remote';
 import { useUi } from '../store/ui';
-import type { Freq, PocketCat, Source } from '../store/types';
+import type { Freq, PocketCat, Rule, Source } from '../store/types';
 
 export function Pockets() {
   const S = useApp(), ui = useUi();
@@ -29,8 +30,14 @@ export function Pockets() {
 
 export function PocketDetail() {
   const S = useApp(), ui = useUi(), now = S.now();
+  const [toggling, setToggling] = useState(false);
   const p = S.pockets.find((x) => x.id === ui.route.params.id);
   if (!p) return <Screen><TopBar fallback="pockets" /><Empty>This pocket no longer exists.</Empty></Screen>;
+  const onToggle = async () => {
+    setToggling(true);
+    try { await toggleRule(p.id); ui.showToast(r?.active ? 'SmartSave paused' : 'SmartSave resumed'); }
+    catch (x) { ui.showToast((x as Error).message); } finally { setToggling(false); }
+  };
   const flex = p.cat === 'flex', value = pct(p), pr = projection(p, now), r = p.rule;
   const sug = suggest(p.target, p.saved, p.date, p.freq, now);
   const hist = S.txns.filter((t) => t.pocket === p.id);
@@ -67,10 +74,9 @@ export function PocketDetail() {
           <>
             <Rows rows={[['Rule', r.type === 'amount' ? `${naira(r.amount)} ${FREQ[r.freq].label.toLowerCase()}` : `${r.percent}% of each income you log`], ...(r.type === 'amount' ? [['Next save', r.active ? fmtDate(r.next) : 'Paused'] as [string, string]] : []), ['Funding', SOURCES[r.source].label]]} />
             <div className="grid grid-cols-2 gap-2">
-              <Button size="md" variant="secondary" icon={r.active ? <Pause size={18} /> : <Play size={18} />} onClick={() => { S.toggleRule(p.id); ui.showToast(r.active ? 'SmartSave paused' : 'SmartSave resumed'); }}>{r.active ? 'Pause' : 'Resume'}</Button>
+              <Button size="md" variant="secondary" loading={toggling} icon={r.active ? <Pause size={18} /> : <Play size={18} />} onClick={() => void onToggle()}>{r.active ? 'Pause' : 'Resume'}</Button>
               <Button size="md" variant="secondary" icon={<Pencil size={18} />} onClick={() => ui.go('smart', { id: p.id })}>Edit</Button>
             </div>
-            {r.active && r.type === 'amount' && <LinkButton className="self-center" onClick={() => { S.runNow(p.id); ui.showToast(`SmartSave saved ${naira(r.amount)}`); }}>Demo: run the next save now</LinkButton>}
           </>
         ) : (
           <>
@@ -79,7 +85,7 @@ export function PocketDetail() {
           </>
         )}
       </Card>
-      <Card><b className="flex items-center gap-1.5 font-display">{p.lock === 'locked' ? <Lock size={18} /> : <LockOpen size={18} />} Withdrawal rules</b><p className="text-sm text-muted">{rulesText(S, p, now)}</p></Card>
+      <Card><b className="flex items-center gap-1.5 font-display">{p.lock === 'locked' ? <Lock size={18} /> : <LockOpen size={18} />} Withdrawal rules</b><p className="text-sm text-muted">{rulesText(p, now)}</p></Card>
       <h2 className="font-display text-lg font-extrabold">History</h2>
       {hist.length ? <div className="-mt-3">{hist.map((t) => <TxRow key={t.id} t={t} onOpen={() => ui.go('receipt', { id: t.id })} />)}</div> : <Empty>No activity in this pocket yet.</Empty>}
       {!flex && <Button variant="danger" icon={<Trash2 size={18} />} onClick={() => ui.openSheet(<DeletePocket id={p.id} />)}>Delete pocket</Button>}
@@ -89,14 +95,42 @@ export function PocketDetail() {
 
 function DeletePocket({ id }: { id: string }) {
   const S = useApp(), ui = useUi(), p = S.pockets.find((x) => x.id === id)!;
+  const [busy, setBusy] = useState(false);
+  if (p.saved > 0) {
+    return (
+      <>
+        <h2 className="font-display text-xl font-extrabold">Withdraw first</h2>
+        <p className="text-muted">“{p.name}” still has {naira(p.saved)}. Withdraw it, then you can delete this pocket.</p>
+        <Button onClick={() => ui.go('withdraw', { pocket: p.id })}>Withdraw {naira(p.saved)}</Button>
+        <Button variant="secondary" onClick={ui.closeSheet}>Cancel</Button>
+      </>
+    );
+  }
+  const remove = async () => {
+    setBusy(true);
+    try { await deletePocket(id); ui.reset('pockets'); ui.showToast('Pocket deleted'); }
+    catch (x) { ui.showToast((x as Error).message); setBusy(false); }
+  };
   return (
     <>
       <h2 className="font-display text-xl font-extrabold">Delete “{p.name}”?</h2>
-      <p className="text-muted">{p.saved > 0 ? `${naira(p.saved)} moves to your Flex pocket. No fee.` : 'This pocket is empty.'}</p>
-      <Button variant="danger" onClick={() => { S.deletePocket(id); ui.reset('pockets'); ui.showToast('Pocket deleted'); }}>Delete pocket</Button>
+      <p className="text-muted">This pocket is empty. Its history stays in your activity.</p>
+      <Button variant="danger" loading={busy} onClick={() => void remove()}>Delete pocket</Button>
       <Button variant="secondary" onClick={ui.closeSheet}>Cancel</Button>
     </>
   );
+}
+
+/** Lives in the review sheet: creates the goal on the server, then opens it. */
+function CreateGoalButton({ goal }: { goal: Parameters<typeof createGoal>[0] }) {
+  const ui = useUi();
+  const [busy, setBusy] = useState(false);
+  const create = async () => {
+    setBusy(true);
+    try { const id = await createGoal(goal); ui.reset('pockets'); ui.go('pocket', { id }); ui.showToast('Goal created'); }
+    catch (x) { ui.showToast((x as Error).message); setBusy(false); }
+  };
+  return <Button loading={busy} onClick={() => void create()}>Create goal</Button>;
 }
 
 export function GoalNew() {
@@ -118,7 +152,7 @@ export function GoalNew() {
         <h2 className="font-display text-xl font-extrabold">Review your goal</h2>
         <Rows rows={[['Goal', g.name.trim()], ['Target', naira(t)], ['By', fmtDate(fromYmd(g.date))], ['Plan', `${naira(s)} ${FREQ[g.freq].label.toLowerCase()}`], ['Access', g.lock === 'locked' ? 'Locked until target date' : 'Flexible']]} />
         <Hint icon={<Zap size={18} />}>Next you can turn on SmartSave so this happens automatically.</Hint>
-        <Button onClick={() => { const p = S.createGoal({ name: g.name.trim(), cat: g.cat as PocketCat, target: t, date: g.date, freq: g.freq, lock: g.lock }); ui.reset('pockets'); ui.go('pocket', { id: p.id }); ui.showToast('Goal created'); }}>Create goal</Button>
+        <CreateGoalButton goal={{ name: g.name.trim(), cat: g.cat as PocketCat, target: t, date: g.date, freq: g.freq, lock: g.lock }} />
         <Button variant="secondary" onClick={ui.closeSheet}>Edit</Button>
       </>,
     );
@@ -143,13 +177,25 @@ export function GoalNew() {
         <Hint icon={<Zap size={18} />}>{s ? <>Save <b>{naira(s)} {FREQ[g.freq].label.toLowerCase()}</b> to reach {naira(t)} by {fmtDate(fromYmd(g.date))}.</> : "Add a target and date, and we'll suggest how much to save."}</Hint>
         <span className="font-display text-sm font-bold">Access</span>
         <div role="radiogroup" className="-mt-2 flex flex-col gap-2">
-          <OptionCard on={g.lock === 'flex'} icon={LockOpen} title="Flexible" sub="Withdraw any time. 3 free withdrawals a month, then ₦100 each." onClick={() => setG({ ...g, lock: 'flex' })} />
-          <OptionCard on={g.lock === 'locked'} icon={Lock} title="Locked until target date" sub="Helps you resist. Early withdrawal costs 2.5%." onClick={() => setG({ ...g, lock: 'locked' })} />
+          <OptionCard on={g.lock === 'flex'} icon={LockOpen} title="Flexible" sub="Withdraw any time. Any fee is shown before you confirm." onClick={() => setG({ ...g, lock: 'flex' })} />
+          <OptionCard on={g.lock === 'locked'} icon={Lock} title="Locked until target date" sub="Helps you resist: no withdrawals before the date." onClick={() => setG({ ...g, lock: 'locked' })} />
         </div>
         <Button type="submit">Review goal</Button>
       </form>
     </Screen>
   );
+}
+
+/** Lives in the review sheet: saves the SmartSave rule (fixed amounts on the server, percentages on this device). */
+function TurnOnButton({ pocketId, rule }: { pocketId: string; rule: Rule }) {
+  const ui = useUi();
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    try { await saveRule(pocketId, rule); ui.back('pockets'); ui.showToast('SmartSave is on'); }
+    catch (x) { ui.showToast((x as Error).message); setBusy(false); }
+  };
+  return <Button icon={<Zap size={18} />} loading={busy} onClick={() => void save()}>Turn on SmartSave</Button>;
 }
 
 export function SmartSave() {
@@ -170,13 +216,13 @@ export function SmartSave() {
     if (type === 'amount') { if (amt < MIN) E.amount = `Minimum is ${naira(MIN)}`; else if (amt > MAX) E.amount = 'That is above the limit'; if (!start || fromYmd(start) < sod(now)) E.start = 'Pick today or a later date'; }
     else if (!(pc >= 1 && pc <= 50)) E.percent = 'Choose between 1% and 50%';
     setErr(E); if (Object.keys(E).length) return;
-    const rule = type === 'amount' ? { type, amount: amt, freq, next: fromYmd(start), source, active: true } as const : { type, percent: pc, source, active: true } as const;
+    const rule: Rule = type === 'amount' ? { type, id: r0?.type === 'amount' ? r0.id : '', amount: amt, freq, next: fromYmd(start), source, active: true } : { type, percent: pc, source, active: true };
     ui.openSheet(
       <>
         <h2 className="font-display text-xl font-extrabold">Review SmartSave</h2>
         <Rows rows={[['Pocket', p.name], ['Rule', type === 'amount' ? `${naira(amt)} ${FREQ[freq].label.toLowerCase()}` : `${pc}% of each income you log`], ...(type === 'amount' ? [['First save', fmtDate(fromYmd(start))] as [string, string]] : []), ['Funding', SOURCES[source].label]]} />
         <p className="text-sm text-muted">You'll get a notification each time SmartSave runs. Pause or edit it whenever you like.</p>
-        <Button icon={<Zap size={18} />} onClick={() => { const ran = S.setRule(p.id, rule); ui.back('pockets'); ui.showToast(ran ? 'SmartSave is on: first save done today' : 'SmartSave is on'); }}>Turn on SmartSave</Button>
+        <TurnOnButton pocketId={p.id} rule={rule} />
         <Button variant="secondary" onClick={ui.closeSheet}>Edit</Button>
       </>,
     );
@@ -187,7 +233,7 @@ export function SmartSave() {
       <p className="text-muted">Automatic saving into <b className="text-ink">{p.name}</b>. Pause or edit any time; missing a save never costs anything.</p>
       <div role="radiogroup" className="flex flex-col gap-2">
         <OptionCard on={type === 'amount'} icon={Clock} title="Fixed amount on a schedule" sub="Best for a steady salary." onClick={() => setType('amount')} />
-        <OptionCard on={type === 'percent'} icon={Zap} title="Percentage of each income" sub="Best for irregular pay or daily sales. Runs when you log income." onClick={() => setType('percent')} />
+        <OptionCard on={type === 'percent'} icon={Zap} title="Percentage of each income" sub="Best for irregular pay or daily sales. Saves when you log income (₦1,000 or more each time)." onClick={() => setType('percent')} />
       </div>
       <form onSubmit={submit} noValidate className="flex flex-col gap-4">
         {type === 'amount' ? (

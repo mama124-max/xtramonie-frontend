@@ -10,18 +10,21 @@ const styles: Record<Variant, string> = {
   danger: 'bg-transparent text-danger border border-danger/40 hover:bg-danger-soft',
 };
 
-export function Button({ variant = 'primary', size = 'lg', icon, className, children, ...rest }:
-  ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: 'lg' | 'md'; icon?: ReactNode }) {
+/** loading: shows a spinner and blocks extra taps while the server answers. */
+export function Button({ variant = 'primary', size = 'lg', icon, className, children, loading, disabled, ...rest }:
+  ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: 'lg' | 'md'; icon?: ReactNode; loading?: boolean }) {
   return (
     <button
       {...rest}
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
       className={clsx(
-        'inline-flex w-full items-center justify-center gap-2 rounded-btn font-display font-bold transition active:scale-[.98] disabled:opacity-40 disabled:pointer-events-none',
+        'inline-flex w-full items-center justify-center gap-2 rounded-btn font-display font-bold transition active:scale-[.98] disabled:opacity-40 disabled:pointer-events-none aria-busy:!opacity-80',
         size === 'lg' ? 'h-14 text-base' : 'h-12 text-[15px]',
         styles[variant], className,
       )}
     >
-      {icon}{children}
+      {loading ? <span className="size-5 animate-spin rounded-full border-[3px] border-current border-t-transparent" aria-hidden="true" /> : icon}{children}
     </button>
   );
 }

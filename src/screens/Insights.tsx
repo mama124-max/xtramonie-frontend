@@ -79,7 +79,7 @@ export function Insights() {
 
       <Card>
         <div className="flex items-center justify-between"><b className="flex items-center gap-1.5 font-display text-lg"><Repeat size={18} /> Round-ups</b><Switch label="Round-ups" on={r.on} onChange={() => { S.setPrefs({ roundup: { ...r, on: !r.on } }); ui.showToast(r.on ? 'Round-ups off' : 'Round-ups on'); }} /></div>
-        <p className="text-sm text-muted">Each time you log spending, we round it up to the next {naira(r.to)} and save the change into <b className="text-ink">{rp?.name}</b>. So far: <b className="text-ink">{naira(roundTotal)}</b>.</p>
+        <p className="text-sm text-muted">Each time you log spending, we round it up to the next {naira(r.to)} and put the change aside. Once it reaches ₦1,000, it is saved into <b className="text-ink">{rp?.name}</b>. Waiting: <b className="text-ink">{naira(r.pending ?? 0)}</b> · saved so far: <b className="text-ink">{naira(roundTotal)}</b>.</p>
         <LinkButton className="self-start" onClick={() => ui.openSheet(<RoundupSettings />)}>Change round-up settings</LinkButton>
       </Card>
 

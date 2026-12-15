@@ -1,7 +1,7 @@
 // PRD Flow 3 (contribution) and Flow 5 (withdraw), plus income, spending, receipts and history.
 import clsx from 'clsx';
 import { motion } from 'motion/react';
-import { Check, Clock, Copy, Lock, LockOpen, Repeat, Search, X, Zap } from 'lucide-react';
+import { Check, Copy, Lock, LockOpen, Repeat, Search, X, Zap } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Button } from '../components/ui/Button';
 import { AmountInput } from '../components/ui/Field';
@@ -10,9 +10,11 @@ import { Card, Empty, Hint, Rows, Screen, TopBar } from '../components/ui/Layout
 import { TxList } from '../components/TxList';
 import { FIRST_MIN, MAX, MIN, SOURCES, SPEND } from '../lib/constants';
 import { naira, readNum } from '../lib/format';
-import { feeFor, freeLeft, isDeposit, isEarly, pct, rulesText, suggest } from '../lib/savings';
+import { isDeposit, pct, rulesText, suggest } from '../lib/savings';
+import { newKey } from '../lib/api';
+import { deposit, depositRoundup, logIncome, previewWithdrawal, withdraw, type Preview } from '../store/remote';
 import { useApp } from '../store/app';
-import { useUi } from '../store/ui';
+import { useUi, type ScreenName } from '../store/ui';
 import type { Source, SpendCat, TxKind } from '../store/types';
 
 const quick = (list: number[], set: (v: string) => void, sug = 0) => (
@@ -21,15 +23,27 @@ const quick = (list: number[], set: (v: string) => void, sug = 0) => (
   </div>
 );
 
-/** Run fn after the PIN, with a short "processing" screen, then show the receipt. */
-function useApprove() {
+/**
+ * Approve with the PIN, show "processing" while the server works, then show the receipt.
+ * If the server says no, go back to the form (from) and show why.
+ */
+function useApprove(from: ScreenName) {
   const ui = useUi();
-  return (why: string, label: string, fn: () => { id: string; msg: string; sub: string }) =>
-    ui.auth(() => { ui.go('processing', { label }); setTimeout(() => { const r = fn(); ui.reset('home'); ui.go('receipt', { id: r.id, fresh: true, msg: r.msg, sub: r.sub }); }, 1200); }, why);
+  return (why: string, label: string, fn: (pin: string) => Promise<{ id: string; msg: string; sub: string }>) =>
+    ui.auth(async (pin) => {
+      ui.go('processing', { label });
+      try {
+        const r = await fn(pin);
+        ui.reset('home'); ui.go('receipt', { id: r.id, fresh: true, msg: r.msg, sub: r.sub });
+      } catch (x) {
+        if (useUi.getState().route.name !== 'login') ui.backTo(from); // (a logged-out person stays on Log in)
+        ui.showToast((x as Error).message);
+      }
+    }, why);
 }
 
 export function Save() {
-  const S = useApp(), ui = useUi(), approve = useApprove(), now = S.now();
+  const S = useApp(), ui = useUi(), approve = useApprove('save'), now = S.now();
   const first = S.pockets.find((p) => p.cat !== 'flex') ?? S.pockets[0];
   const [pid, setPid] = useState(String(ui.route.params.pocket ?? first?.id));
   const [amt, setAmt] = useState(String(ui.route.params.amt ?? '')), [src, setSrc] = useState<Source>('bank'), [err, setErr] = useState('');
@@ -41,15 +55,16 @@ export function Save() {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const v = readNum(amt);
-    const E = !(v > 0) ? 'Enter an amount' : v < min ? (S.firstDone ? 'The minimum is ' : 'Your first deposit starts from ') + naira(min) : v > MAX ? `The most at once is ${naira(MAX)}` : '';
+    const E = !(v > 0) ? 'Enter an amount' : v < min ? 'The minimum is ' + naira(min) : v > MAX ? `The most at once is ${naira(MAX)}` : '';
     setErr(E); if (E) return;
     const after = p.target ? Math.min(100, Math.floor(((p.saved + v) / p.target) * 100)) : null;
+    const key = newKey(); // one key for this deposit, even if it is retried
     ui.openSheet(
       <>
         <h2 className="font-display text-xl font-extrabold">Review deposit</h2>
         <Rows rows={[['Pocket', p.name], ['Amount', naira(v)], ['Pay with', SOURCES[src].label], ['Fee', 'Free'], ...(after !== null ? [['Progress', `${pct(p)}% → ${after}%`] as [string, string]] : [])]} />
         <div className="flex items-baseline justify-between"><b className="font-display">Total</b><span className="num text-3xl">{naira(v)}</span></div>
-        <Button icon={<Lock size={18} />} onClick={() => approve(`Approve your ${naira(v)} deposit.`, 'Verifying payment…', () => { const tx = S.deposit(p.id, v, src); return { id: tx.id, msg: 'Payment verified', sub: `${naira(v)} added to ${p.name}` }; })}>Confirm with PIN</Button>
+        <Button icon={<Lock size={18} />} onClick={() => approve(`Approve your ${naira(v)} deposit.`, 'Verifying payment…', async () => { const id = await deposit(p.id, v, src, key); return { id, msg: 'Payment verified', sub: `${naira(v)} added to ${p.name}` }; })}>Confirm with PIN</Button>
         <Button variant="secondary" onClick={ui.closeSheet}>Edit</Button>
       </>,
     );
@@ -61,7 +76,7 @@ export function Save() {
       <div className="no-scrollbar -mx-5 -mt-3 flex gap-2 overflow-x-auto px-5">{S.pockets.map((x) => <Chip key={x.id} on={x.id === p.id} onClick={() => setPid(x.id)}>{x.name}{x.target ? ` · ${pct(x)}%` : ''}</Chip>)}</div>
       <form onSubmit={submit} noValidate className="flex flex-col gap-4">
         <AmountInput value={amt} onChange={(v) => { setAmt(v); setErr(''); }} error={err} />
-        <p className="-mt-3 text-center text-xs text-muted">{S.firstDone ? `Minimum ${naira(MIN)}` : `Your first deposit starts from ${naira(FIRST_MIN)}`}</p>
+        <p className="-mt-3 text-center text-xs text-muted">{`Minimum ${naira(min)}`}</p>
         {quick(list, setAmt, sug)}
         <span className="font-display text-sm font-bold">Pay with</span>
         <div role="radiogroup" className="-mt-2 flex flex-col gap-2">{(Object.keys(SOURCES) as Source[]).map((k) => <OptionCard key={k} on={src === k} icon={SOURCES[k].icon} title={SOURCES[k].label} sub={SOURCES[k].sub} onClick={() => setSrc(k)} />)}</div>
@@ -72,41 +87,48 @@ export function Save() {
 }
 
 export function Withdraw() {
-  const S = useApp(), ui = useUi(), approve = useApprove(), now = S.now();
+  const S = useApp(), ui = useUi(), approve = useApprove('withdraw'), now = S.now();
   const withMoney = S.pockets.filter((p) => p.saved > 0).sort((a, b) => b.saved - a.saved);
   const [pid, setPid] = useState(String(ui.route.params.pocket ?? withMoney[0]?.id ?? ''));
-  const [amt, setAmt] = useState(''), [err, setErr] = useState('');
+  const [amt, setAmt] = useState(''), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
   const p = S.pockets.find((x) => x.id === pid) ?? withMoney[0];
   if (!p) return <Screen><TopBar title="Withdraw" /><Empty>Nothing to withdraw yet. Save first!</Empty></Screen>;
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    const v = readNum(amt), fee = v > 0 ? feeFor(S, p, v, now) : 0;
-    const E = !(v > 0) ? 'Enter an amount' : v > p.saved ? `This pocket only has ${naira(p.saved)}` : v <= fee ? `The amount must be more than the ${naira(fee)} fee` : '';
-    setErr(E); if (E) return;
-    const early = isEarly(p, now);
+  const review = (v: number, pv: Preview) => {
+    const key = newKey(); // one key for this withdrawal, even if it is retried
     ui.openSheet(
       <>
         <h2 className="font-display text-xl font-extrabold">Review withdrawal</h2>
-        {early && <Hint tone="warn" icon={<Lock size={18} />}><b>Early withdrawal from a locked goal.</b> A 2.5% fee applies, and {p.name} drops to {Math.floor(((p.saved - v) / p.target) * 100)}%. Your Flex pocket has no lock.</Hint>}
-        <Rows rows={[['From', p.name], ['Amount', naira(v)], ['Fee', fee ? naira(fee) : 'Free'], ['To', 'Your bank account (demo)'], ['Arrives', v >= 100_000 ? 'Within 24 hours' : 'Instantly'], ['Left in pocket', naira(p.saved - v)]]} />
-        <div className="flex items-baseline justify-between"><b className="font-display">You receive</b><span className="num text-3xl">{naira(v - fee)}</span></div>
-        <Button icon={<Lock size={18} />} onClick={() => approve(`Approve your ${naira(v)} withdrawal.`, 'Processing withdrawal…', () => { const tx = S.withdraw(p.id, v, fee); return { id: tx.id, msg: 'Withdrawal sent', sub: `${naira(v - fee)} to your bank account` }; })}>Confirm with PIN</Button>
+        <Hint tone={pv.locked ? 'warn' : 'pos'} icon={pv.locked ? <Lock size={18} /> : <LockOpen size={18} />}>{pv.rules.join(' · ')}</Hint>
+        <Rows rows={[['From', p.name], ['Amount', naira(v)], ['Fee', pv.fee ? naira(pv.fee) : 'Free'], ['To', 'Your bank account'], ['Left in pocket', naira(p.saved - v)]]} />
+        <div className="flex items-baseline justify-between"><b className="font-display">You receive</b><span className="num text-3xl">{naira(pv.net)}</span></div>
+        <Button icon={<Lock size={18} />} disabled={pv.locked} onClick={() => approve(`Approve your ${naira(v)} withdrawal.`, 'Processing withdrawal…', async (pin) => { const id = await withdraw(p.id, v, pin, key); return { id, msg: 'Withdrawal sent', sub: `${naira(pv.net)} to your bank account` }; })}>Confirm with PIN</Button>
         <Button variant="secondary" onClick={ui.closeSheet}>Cancel</Button>
       </>,
     );
+  };
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    const v = readNum(amt);
+    const E = !(v > 0) ? 'Enter an amount' : v > p.saved ? `This pocket only has ${naira(p.saved)}` : '';
+    setErr(E); if (E) return;
+    setBusy(true);
+    try { review(v, await previewWithdrawal(p.id, v)); } // the server works out the fee and rules
+    catch (x) { setErr((x as Error).message); }
+    finally { setBusy(false); }
   };
   return (
     <Screen>
       <TopBar title="Withdraw" />
       <span className="font-display text-sm font-bold">From which pocket?</span>
       <div className="no-scrollbar -mx-5 -mt-3 flex gap-2 overflow-x-auto px-5">{withMoney.map((x) => <Chip key={x.id} on={x.id === p.id} onClick={() => { setPid(x.id); setAmt(''); }}>{x.name} · {naira(x.saved)}</Chip>)}</div>
-      <Hint tone="warn" icon={p.lock === 'locked' ? <Lock size={18} /> : <LockOpen size={18} />}><b>Read before you withdraw.</b> {rulesText(S, p, now)}</Hint>
+      <Hint tone="warn" icon={p.lock === 'locked' ? <Lock size={18} /> : <LockOpen size={18} />}><b>Read before you withdraw.</b> {rulesText(p, now)}</Hint>
       <form onSubmit={submit} noValidate className="flex flex-col gap-4">
         <AmountInput value={amt} onChange={(v) => { setAmt(v); setErr(''); }} error={err} />
-        <p className="-mt-3 text-center text-xs text-muted">Available in {p.name}: {naira(p.saved)} · {freeLeft(S, now)} free withdrawals left this month</p>
+        <p className="-mt-3 text-center text-xs text-muted">Available in {p.name}: {naira(p.saved)}</p>
         <div className="flex justify-center gap-2"><Chip onClick={() => setAmt(String(Math.floor(p.saved / 2)))}>Half · {naira(Math.floor(p.saved / 2))}</Chip><Chip onClick={() => setAmt(String(p.saved))}>All · {naira(p.saved)}</Chip></div>
-        <Card><Rows rows={[['To', 'Your bank account (demo)'], ['Arrives', readNum(amt) >= 100_000 ? 'Within 24 hours' : 'Instantly']]} /></Card>
-        <Button type="submit">Review withdrawal</Button>
+        <Card><Rows rows={[['To', 'Your bank account'], ['Arrives', 'Instantly']]} /></Card>
+        <Button type="submit" loading={busy}>Review withdrawal</Button>
       </form>
     </Screen>
   );
@@ -114,15 +136,20 @@ export function Withdraw() {
 
 export function Income() {
   const S = useApp(), ui = useUi();
-  const [amt, setAmt] = useState(''), [type, setType] = useState('Client payment'), [err, setErr] = useState('');
+  const [amt, setAmt] = useState(''), [type, setType] = useState('Client payment'), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
   const rules = S.pockets.filter((p) => p.rule?.active && p.rule.type === 'percent');
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     const v = readNum(amt);
     if (!(v > 0)) return setErr('Enter an amount');
     if (v > 100_000_000) return setErr('That amount is too large');
-    const moved = S.logIncome(v, type);
-    ui.reset('home'); ui.showToast(moved.length ? 'Saved automatically: ' + moved.join(', ') : 'Income logged');
+    setBusy(true);
+    try {
+      const moved = await logIncome(v, type);
+      ui.reset('home'); ui.showToast(moved.length ? 'SmartSave: ' + moved.join(', ') : 'Income logged');
+    } catch (x) { ui.reset('home'); ui.showToast('Income logged, but SmartSave could not save: ' + (x as Error).message); }
+    finally { setBusy(false); }
   };
   return (
     <Screen>
@@ -133,7 +160,7 @@ export function Income() {
         <span className="font-display text-sm font-bold">What was it?</span>
         <div className="-mt-2 flex flex-wrap gap-2">{['Client payment', 'Salary', 'Sales', 'Allowance', 'Other'].map((k) => <Chip key={k} on={type === k} onClick={() => setType(k)}>{k}</Chip>)}</div>
         <Hint tone={rules.length ? 'pos' : 'warn'} icon={<Zap size={18} />}>{rules.length ? <>This will trigger {rules.map((p) => <b key={p.id}>{p.rule?.type === 'percent' ? p.rule.percent : 0}% → {p.name} </b>)}</> : 'No percentage SmartSave yet. Open a goal and set one up to save from each payment automatically.'}</Hint>
-        <Button type="submit">Log income</Button>
+        <Button type="submit" loading={busy}>Log income</Button>
       </form>
     </Screen>
   );
@@ -141,14 +168,22 @@ export function Income() {
 
 export function Spend() {
   const S = useApp(), ui = useUi();
-  const [amt, setAmt] = useState(''), [cat, setCat] = useState<SpendCat>('food'), [memo, setMemo] = useState(''), [err, setErr] = useState('');
+  const [amt, setAmt] = useState(''), [cat, setCat] = useState<SpendCat>('food'), [memo, setMemo] = useState(''), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
   const r = S.prefs.roundup, rp = S.pockets.find((p) => p.id === r.pocket) ?? S.pockets.find((p) => p.cat === 'flex');
   const v = readNum(amt), diff = v > 0 ? Math.ceil(v / r.to) * r.to - v : 0;
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     if (!(v > 0)) return setErr('Enter an amount');
     if (v > 100_000_000) return setErr('That amount is too large');
-    const msgs = S.logSpend(cat, v, memo.trim());
+    const { msgs, roundupReady } = S.logSpend(cat, v, memo.trim());
+    if (roundupReady) {
+      // Enough spare change for one deposit: send it to the server.
+      setBusy(true);
+      try { const name = await depositRoundup(roundupReady); msgs.push(`${naira(roundupReady)} of spare change saved to ${name}`); }
+      catch (x) { msgs.push('Spare change kept for later: ' + (x as Error).message); }
+      finally { setBusy(false); }
+    }
     ui.back('home'); ui.showToast(msgs.length ? msgs.join(' · ') : 'Spending logged');
   };
   return (
@@ -172,9 +207,9 @@ export function Spend() {
           <input maxLength={40} placeholder="e.g. Lunch at work (optional)" value={memo} onChange={(e) => setMemo(e.target.value)} className="h-14 rounded-2xl border-[1.5px] border-line bg-surface-2 px-4 font-sans text-base font-normal outline-none focus:border-ink dark:focus:border-primary" />
         </label>
         <Hint tone={r.on ? 'pos' : 'warn'} icon={<Repeat size={18} />}>
-          {r.on ? <>Round-ups are on: {diff > 0 ? <><b>{naira(diff)}</b> goes</> : 'the change goes'} to <b>{rp?.name}</b>.</> : 'Round-ups are off. Turn them on in Insights to save your spare change automatically.'}
+          {r.on ? <>Round-ups are on: {diff > 0 ? <><b>{naira(diff)}</b> is</> : 'the change is'} put aside. It goes to <b>{rp?.name}</b> once you have ₦1,000 ({naira(r.pending ?? 0)} so far).</> : 'Round-ups are off. Turn them on in Insights to save your spare change automatically.'}
         </Hint>
-        <Button type="submit">Log spending</Button>
+        <Button type="submit" loading={busy}>Log spending</Button>
       </form>
     </Screen>
   );
@@ -188,12 +223,9 @@ export function Receipt() {
   const fresh = !!ui.route.params.fresh, plus = isDeposit(t);
   const status = t.status ?? 'successful';
   const statusLabel = status === 'pending' ? 'Pending' : status === 'failed' ? 'Failed' : 'Successful';
-  const receiptTitle = t.kind === 'withdraw'
-    ? status === 'pending' ? 'Withdrawal on its way' : status === 'failed' ? 'Withdrawal failed' : 'Withdrawal sent'
-    : String(ui.route.params.msg ?? 'Done');
-  const receiptSub = t.kind === 'withdraw'
-    ? status === 'failed' ? `Your money is back in ${t.title}.` : status === 'pending' ? `${naira(t.amt)} is on its way to your bank account` : String(ui.route.params.sub ?? '')
-    : String(ui.route.params.sub ?? '');
+  // The server sends each payment's status: successful or failed.
+  const receiptTitle = status === 'failed' ? (t.kind === 'withdraw' ? 'Withdrawal failed' : 'Payment failed') : String(ui.route.params.msg ?? 'Done');
+  const receiptSub = status === 'failed' ? (t.kind === 'withdraw' ? `Your money is still in ${t.title}.` : 'No money was taken.') : String(ui.route.params.sub ?? '');
   const head: Record<TxKind, string> = { deposit: 'Deposit', smart: 'SmartSave', roundup: 'Round-up', withdraw: 'Withdrawal', income: 'Income logged', spend: 'Spending' };
   const rows: [string, string][] = [['Type', head[t.kind]], ...(t.pocket || t.kind === 'withdraw' ? [['Pocket', t.title] as [string, string]] : []), ...(t.kind === 'spend' && t.cat ? [['Category', SPEND[t.cat].label], ['Note', t.sub]] as [string, string][] : []),
     ...(t.rows ?? []), ['Date', new Date(t.ts).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })], ['Reference', t.ref], ['Status', statusLabel]];
@@ -207,22 +239,15 @@ export function Receipt() {
         <div className="flex flex-col items-center gap-3 pt-6 text-center">
           <motion.span initial={{ scale: 0.3, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 260, damping: 14 }}
             className={clsx('grid size-24 place-items-center rounded-full text-on-accent shadow-[0_0_0_12px]',
-              status === 'failed' ? 'bg-danger text-white shadow-danger/20' : status === 'pending' ? 'bg-warn text-white shadow-warn/20' : 'bg-accent shadow-accent/25 dark:bg-primary dark:text-white dark:shadow-primary/20')}>
-            {status === 'failed' ? <X size={46} strokeWidth={2.6} /> : status === 'pending' ? <Clock size={46} strokeWidth={2.6} /> : <Check size={46} strokeWidth={2.6} />}
+              status === 'failed' ? 'bg-danger text-white shadow-danger/20' : 'bg-accent shadow-accent/25 dark:bg-primary dark:text-white dark:shadow-primary/20')}>
+            {status === 'failed' ? <X size={46} strokeWidth={2.6} /> : <Check size={46} strokeWidth={2.6} />}
           </motion.span>
-          <h1 className="font-display text-[28px] font-extrabold">{t.kind === 'withdraw' ? receiptTitle : String(ui.route.params.msg ?? 'Done')}</h1>
-          <p className="text-muted">{t.kind === 'withdraw' ? receiptSub : String(ui.route.params.sub ?? '')}</p>
+          <h1 className="font-display text-[28px] font-extrabold">{receiptTitle}</h1>
+          <p className="text-muted">{receiptSub}</p>
         </div>
       ) : <TopBar title="Details" fallback="activity" />}
       <Card className="!p-5">
         <Rows rows={rows} />
-        {/* In the real app the backend would set and update this withdrawal status. */}
-        {t.kind === 'withdraw' && status === 'pending' && (
-          <div className="flex gap-2 pt-3">
-            <Button variant="secondary" onClick={() => S.settleWithdrawal(t.id, true)}>Demo: mark as arrived</Button>
-            <Button variant="danger" onClick={() => S.settleWithdrawal(t.id, false)}>Demo: mark as failed</Button>
-          </div>
-        )}
         <div className="-mx-5 my-1 border-t-2 border-dashed border-line" />
         <div className="flex items-baseline justify-between"><span className="text-muted">Amount</span><span className={clsx('num text-3xl', plus && 'text-pos')}>{plus ? '+ ' : t.kind === 'income' ? '' : '− '}{naira(t.amt)}</span></div>
       </Card>

@@ -8,11 +8,13 @@ import { Button } from '../components/ui/Button';
 import { Screen, Steps } from '../components/ui/Layout';
 import { firstName, initials } from '../lib/format';
 import { useApp } from '../store/app';
+import { token } from '../lib/api';
+import { savePin, startSession, sync } from '../store/remote';
 import { useUi, type PinMode } from '../store/ui';
 import { ChevronLeft } from 'lucide-react';
 
 const COPY: Record<PinMode, [string, string]> = {
-  new: ['Create a 4-digit PIN', 'You will use it to log in and approve payments.'],
+  new: ['Create a 4-digit PIN', 'You will use it to unlock the app and approve withdrawals.'],
   confirm: ['Confirm your PIN', 'Enter the same 4 digits again.'],
   login: ['Welcome back', 'Enter your PIN to continue.'],
   auth: ['Approve with your PIN', 'Confirm this action.'],
@@ -28,23 +30,41 @@ export function Pin() {
   const ui = useUi(), app = useApp();
   const mode = (ui.route.params.mode as PinMode) ?? 'login';
   const [buf, setBuf] = useState(''), [err, setErr] = useState(String(ui.route.params.err ?? ''));
+  const [saving, setSaving] = useState(false);
   const busy = useRef(false);
 
   const fail = (msg: string) => { setErr(msg); setBuf(''); try { navigator.vibrate?.(120); } catch { /* not supported */ } };
+  /** Save the PIN on the server too (it checks it for withdrawals). */
+  const saveOnServer = async (code: string, then: () => Promise<void> | void) => {
+    busy.current = true; setSaving(true);
+    try { await savePin(code); await then(); }
+    catch (x) { fail((x as Error).message); }
+    finally { busy.current = false; setSaving(false); }
+  };
+
   const done = useCallback((code: string) => {
     const S = app;
     switch (mode) {
       case 'new':
         if (weak(code)) return fail('Too easy to guess. Try different digits.');
         ui.setSignup({ ...ui.signup!, pin: code }); return ui.go('pin', { mode: 'confirm' });
-      case 'confirm':
-        if (code !== ui.signup?.pin) return ui.go('pin', { mode: 'new', err: 'The PINs did not match. Try again.' });
-        return ui.go('prefs', { onb: true });
+      case 'confirm': {
+        const su = ui.signup!;
+        if (code !== su.pin) return ui.go('pin', { mode: 'new', err: 'The PINs did not match. Try again.' });
+        if (su.relogin) {
+          // Logged in on a new device: set up the app and go straight to the dashboard.
+          return void saveOnServer(code, async () => {
+            await startSession({ name: su.name, email: su.email, phone: su.phone }, code, { ...S.prefs, income: su.income ?? S.prefs.income });
+            ui.setSignup(null); ui.setUnlocked(true); ui.reset('home'); ui.showToast('Welcome back, ' + firstName(su.name));
+          });
+        }
+        return void saveOnServer(code, () => ui.go('prefs', { onb: true }));
+      }
       case 'change':
         changeDraft = code; return ui.go('pin', { mode: 'change2' });
       case 'change2':
         if (code !== changeDraft) return ui.go('pin', { mode: 'change', err: 'The PINs did not match. Try again.' });
-        S.setPin(code); ui.reset('profile'); return ui.showToast('PIN changed');
+        return void saveOnServer(code, () => { S.setPin(code); ui.reset('profile'); ui.showToast('PIN changed'); });
       default: {
         if (code !== S.pin) {
           tries++;
@@ -53,13 +73,14 @@ export function Pin() {
         }
         tries = 0;
         if (mode === 'login') {
-          ui.setUnlocked(true); const ran = S.processDue(); ui.reset('home');
-          if (ran) ui.showToast(`SmartSave ran ${ran} time${ran > 1 ? 's' : ''} while you were away`);
+          if (!token.get()) return ui.reset('login', { expired: true });
+          ui.setUnlocked(true); ui.reset('home');
+          sync().catch((x: Error) => ui.showToast(x.message));
         } else if (mode === 'old') ui.go('pin', { mode: 'change' });
-        else { const fn = useUi.getState().pending; useUi.setState({ pending: null }); fn?.(); }
+        else { const fn = useUi.getState().pending; useUi.setState({ pending: null }); fn?.(code); }
       }
     }
-  }, [mode, app, ui]);
+  }, [mode, app, ui]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const press = useCallback((k: string) => {
     if (busy.current) return;
@@ -108,6 +129,7 @@ export function Pin() {
           {[0, 1, 2, 3].map((i) => <span key={i} className={clsx('size-4 rounded-full border-2 transition', err ? 'border-danger' : 'border-ink dark:border-primary', i < buf.length && (err ? 'bg-danger' : 'scale-110 bg-ink dark:bg-primary'))} />)}
         </motion.div>
         <p role="alert" className="min-h-5 text-[13px] font-semibold text-danger">{err}</p>
+        {saving && <p className="text-sm font-semibold text-muted">Saving your PIN…</p>}
       </div>
       <div className="mt-auto grid grid-cols-3 gap-2.5">
         {keys.map((k, i) => k === '' ? (showBiometrics ? (
@@ -128,12 +150,12 @@ export function Pin() {
 }
 
 function ForgotPin() {
-  const wipe = useApp((s) => s.wipe), ui = useUi();
+  const ui = useUi();
   return (
     <>
       <h2 className="font-display text-xl font-extrabold">Forgot your PIN?</h2>
-      <p className="text-muted">This demo has no server, so a forgotten PIN can only be fixed by starting over. That deletes everything saved in this browser.</p>
-      <Button variant="danger" onClick={() => { wipe(); ui.setUnlocked(false); ui.reset('welcome'); ui.showToast('All data deleted'); }}>Delete and start over</Button>
+      <p className="text-muted">Log in with your email and password, then choose a new PIN. Your savings are safe on the server.</p>
+      <Button onClick={() => { token.clear(); ui.setUnlocked(false); ui.reset('login'); }}>Log in with email</Button>
       <Button variant="secondary" onClick={ui.closeSheet}>Cancel</Button>
     </>
   );
