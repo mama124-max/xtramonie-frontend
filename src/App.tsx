@@ -33,7 +33,7 @@ function useTheme() {
     const apply = () => {
       const dark = mode === 'dark' || (mode === 'system' && mq.matches);
       document.documentElement.dataset.theme = dark ? 'midnight' : 'clean';
-      document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#0A0B12' : '#FFFFFF');
+      document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#07120D' : '#D0F4E0');
     };
     apply(); mq.addEventListener('change', apply);
     return () => mq.removeEventListener('change', apply);
@@ -54,7 +54,7 @@ function BottomNav() {
       {tab('home', 'Home', House)}
       {tab('pockets', 'Goals', Wallet)}
       <button aria-label="Quick actions" onClick={() => openSheet(<QuickActions />)}
-        className="mx-auto -mt-7 grid size-[60px] place-items-center rounded-full border-[5px] border-bg bg-ink text-bg shadow-xl transition hover:rotate-90 dark:bg-primary dark:text-white"><Plus size={28} /></button>
+        className="mx-auto -mt-7 grid size-[60px] place-items-center rounded-full border-[5px] border-bg bg-ink text-bg shadow-xl transition hover:rotate-90 dark:bg-primary dark:text-on-primary"><Plus size={28} /></button>
       {tab('insights', 'Insights', ChartColumn)}
       {tab('profile', 'Profile', User)}
     </nav>
@@ -96,7 +96,7 @@ function useCelebrations(setBurst: (n: number) => void) {
     openSheet(
       <>
         <motion.span initial={{ scale: 0.3 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 260, damping: 12 }}
-          className="mx-auto mt-2 grid size-24 place-items-center rounded-full bg-accent text-on-accent shadow-[0_0_0_12px] shadow-accent/25 dark:bg-primary dark:text-white">
+          className="mx-auto mt-2 grid size-24 place-items-center rounded-full bg-accent text-on-accent shadow-[0_0_0_12px] shadow-accent/25 dark:bg-primary dark:text-on-primary">
           {ms ? <Star size={44} /> : <Award size={44} />}
         </motion.span>
         {ms && ms.type === 'milestone' ? (
@@ -145,7 +145,7 @@ function ServerBanner() {
   if (server === 'ok') return null;
   const retry = () => { setServer('waking'); wakeServer().then((ok) => setServer(ok ? 'ok' : 'down')); };
   return (
-    <div role="status" className={clsx('flex shrink-0 items-center justify-center gap-2 px-4 py-2 text-center text-xs font-bold', server === 'down' ? 'bg-danger-soft text-danger' : 'bg-accent text-on-accent dark:bg-primary dark:text-white')}>
+    <div role="status" className={clsx('flex shrink-0 items-center justify-center gap-2 px-4 py-2 text-center text-xs font-bold', server === 'down' ? 'bg-danger-soft text-danger' : 'bg-accent text-on-accent dark:bg-primary dark:text-on-primary')}>
       {server === 'waking'
         ? <><span className="size-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden="true" />Waking up the server… the first load can take up to a minute.</>
         : <>Can't reach the server. <button className="underline" onClick={retry}>Try again</button></>}

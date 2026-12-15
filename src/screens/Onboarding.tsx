@@ -34,7 +34,7 @@ function HeroArt() {
         <div className="flex justify-between font-display text-sm font-bold"><span>New laptop</span><span>62%</span></div>
         <ProgressBar value={62} ticks={false} />
       </motion.div>
-      <motion.span animate={float(1.1)} className="absolute right-3 top-0 inline-flex items-center gap-1.5 rounded-full bg-ink px-3 py-2 font-display text-xs font-extrabold text-bg dark:bg-primary dark:text-white">
+      <motion.span animate={float(1.1)} className="absolute right-3 top-0 inline-flex items-center gap-1.5 rounded-full bg-ink px-3 py-2 font-display text-xs font-extrabold text-bg dark:bg-primary dark:text-on-primary">
         <Flame size={14} /> 5-week streak
       </motion.span>
     </div>

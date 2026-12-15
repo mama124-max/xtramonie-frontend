@@ -34,7 +34,7 @@ export function Profile() {
     <section className="flex flex-col gap-5 px-5 pb-8 pt-5">
       <h1 className="font-display text-[30px] font-extrabold tracking-tight">Profile</h1>
       <div className="flex flex-col items-center gap-1.5 text-center">
-        <span className="grid size-[88px] place-items-center rounded-full bg-accent font-display text-3xl font-extrabold text-on-accent dark:bg-[#232842] dark:text-[#B7C4FF]">{initials(S.user.name)}</span>
+        <span className="grid size-[88px] place-items-center rounded-full bg-accent font-display text-3xl font-extrabold text-on-accent dark:bg-[#1A4D3A] dark:text-[#D0F4E0]">{initials(S.user.name)}</span>
         <b className="font-display text-xl">{S.user.name}</b>
         <span className="text-sm text-muted">{S.user.email} · {maskPhone(S.user.phone)}</span>
         <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-pos-soft px-2.5 py-1 text-xs font-bold text-pos"><ShieldCheck size={14} /> Verified</span>

@@ -55,7 +55,7 @@ export function Toast() {
 /** A short burst of confetti for milestones and badges. */
 export function Confetti({ burst }: { burst: number }) {
   if (!burst || matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
-  const colors = ['#FFD23F', '#5B7CFF', '#7CF5C4', '#0E0E10', '#8FA4FF'];
+  const colors = ['#1A4D3A', '#3A6D5A', '#7ACDA9', '#A5E6CC', '#D0F4E0'];
   return (
     <div key={burst} className="pointer-events-none absolute inset-0 z-50 overflow-hidden" aria-hidden="true">
       {Array.from({ length: 44 }, (_, i) => (

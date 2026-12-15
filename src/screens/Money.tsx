@@ -239,7 +239,7 @@ export function Receipt() {
         <div className="flex flex-col items-center gap-3 pt-6 text-center">
           <motion.span initial={{ scale: 0.3, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 260, damping: 14 }}
             className={clsx('grid size-24 place-items-center rounded-full text-on-accent shadow-[0_0_0_12px]',
-              status === 'failed' ? 'bg-danger text-white shadow-danger/20' : 'bg-accent shadow-accent/25 dark:bg-primary dark:text-white dark:shadow-primary/20')}>
+              status === 'failed' ? 'bg-danger text-white shadow-danger/20' : 'bg-accent shadow-accent/25 dark:bg-primary dark:text-on-primary dark:shadow-primary/20')}>
             {status === 'failed' ? <X size={46} strokeWidth={2.6} /> : <Check size={46} strokeWidth={2.6} />}
           </motion.span>
           <h1 className="font-display text-[28px] font-extrabold">{receiptTitle}</h1>

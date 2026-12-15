@@ -120,7 +120,7 @@ export function Pin() {
         {(mode === 'new' || mode === 'confirm') && <Steps n={3} />}
       </div>
       <div className="flex flex-col items-center gap-3 pt-2 text-center">
-        <span className="grid size-[72px] place-items-center rounded-full bg-ink font-display text-2xl font-extrabold text-bg dark:bg-primary dark:text-white">
+        <span className="grid size-[72px] place-items-center rounded-full bg-ink font-display text-2xl font-extrabold text-bg dark:bg-primary dark:text-on-primary">
           {mode === 'login' && app.user ? initials(app.user.name) : <Lock size={28} />}
         </span>
         <h1 className="font-display text-[26px] font-extrabold tracking-tight">{mode === 'login' && app.user ? `${title}, ${firstName(app.user.name)}` : title}</h1>
@@ -134,12 +134,12 @@ export function Pin() {
       <div className="mt-auto grid grid-cols-3 gap-2.5">
         {keys.map((k, i) => k === '' ? (showBiometrics ? (
           <button key={i} onClick={useBiometrics} aria-label="Use fingerprint or Face ID"
-            className="grid h-16 place-items-center rounded-2xl text-muted transition active:scale-95 active:bg-accent active:text-on-accent dark:active:bg-primary dark:active:text-white">
+            className="grid h-16 place-items-center rounded-2xl text-muted transition active:scale-95 active:bg-accent active:text-on-accent dark:active:bg-primary dark:active:text-on-primary">
             <Fingerprint size={24} />
           </button>
         ) : <span key={i} />) : (
           <button key={i} onClick={() => press(k)} aria-label={k === 'del' ? 'Delete' : k}
-            className={clsx('grid h-16 place-items-center rounded-2xl font-display text-2xl font-bold transition active:scale-95', k === 'del' ? 'text-muted' : 'bg-surface active:bg-accent active:text-on-accent dark:active:bg-primary dark:active:text-white')}>
+            className={clsx('grid h-16 place-items-center rounded-2xl font-display text-2xl font-bold transition active:scale-95', k === 'del' ? 'text-muted' : 'bg-surface active:bg-accent active:text-on-accent dark:active:bg-primary dark:active:text-on-primary')}>
             {k === 'del' ? <Delete size={24} /> : k}
           </button>
         ))}

@@ -1,60 +1,63 @@
 @import "tailwindcss";
 
 /* ------------------------------------------------------------------
-   Design tokens. Two themes from the design canvas:
-   - "clean"    (light): white, black type, one yellow accent
-   - "midnight" (dark):  near-black, electric-blue accent, mint for gains
+   Design tokens: the Xtramonie green brand palette.
+     #1A4D3A  #3A6D5A  #5A8D7A  #7ACDA9  #A5E6CC  #D0F4E0
+   Agreed with the product manager: action buttons #3A6D5A,
+   background #D0F4E0 with #A5E6CC highlights.
+   - "clean"    (light): pale mint background, white cards, green buttons
+   - "midnight" (dark):  deep forest background, green buttons, mint highlights
    Components only use the semantic names below (bg-surface, text-muted…),
    so switching data-theme on <html> restyles the whole app.
 ------------------------------------------------------------------- */
 @custom-variant dark (&:where([data-theme=midnight], [data-theme=midnight] *));
 
 :root, [data-theme=clean] {
-  --bg: #FFFFFF;
-  --surface: #F4F4F6;
-  --surface-2: #FFFFFF;
-  --line: #E6E6EA;
-  --ink: #0E0E10;
-  --muted: #62626B;
-  --primary: #0E0E10;
+  --bg: #D0F4E0;            /* brand: pale mint background */
+  --surface: #FFFFFF;       /* cards sit on the mint */
+  --surface-2: #F5FBF8;
+  --line: #A5E6CC;          /* brand: mint lines and borders */
+  --ink: #10241B;
+  --muted: #4F665A;
+  --primary: #3A6D5A;       /* brand: action buttons */
   --on-primary: #FFFFFF;
-  --accent: #FFD23F;
-  --on-accent: #0E0E10;
-  --pos: #17703D;
-  --pos-soft: #E7F6EC;
+  --accent: #A5E6CC;        /* brand: highlights */
+  --on-accent: #10241B;
+  --pos: #1F7A4D;
+  --pos-soft: #E3F5EB;
   --warn: #7A4F00;
   --warn-soft: #FFF4D6;
   --danger: #B3261E;
   --danger-soft: #FCEBEA;
-  --track: #ECECF0;
-  --overlay: rgba(14, 14, 16, .42);
+  --track: #DDF2E6;
+  --overlay: rgba(16, 36, 27, .42);
   --btn-r: 999px;
   --card-r: 24px;
-  --fill: var(--accent);
+  --fill: linear-gradient(90deg, #3A6D5A, #7ACDA9);
   color-scheme: light;
 }
 [data-theme=midnight] {
-  --bg: #0A0B12;
-  --surface: #14161F;
-  --surface-2: #1A1D29;
-  --line: #232634;
-  --ink: #F4F5FA;
-  --muted: #9AA0B4;
-  --primary: #5B7CFF;
+  --bg: #07120D;
+  --surface: #0E1C16;
+  --surface-2: #13241C;
+  --line: #1F3429;
+  --ink: #EEF8F2;
+  --muted: #93AB9F;
+  --primary: #3A6D5A;       /* brand: action buttons */
   --on-primary: #FFFFFF;
-  --accent: #8FA4FF;
-  --on-accent: #0A0B12;
-  --pos: #7CF5C4;
-  --pos-soft: rgba(124, 245, 196, .12);
+  --accent: #A5E6CC;
+  --on-accent: #07120D;
+  --pos: #A5E6CC;
+  --pos-soft: rgba(165, 230, 204, .12);
   --warn: #FFC86B;
   --warn-soft: rgba(255, 200, 107, .12);
   --danger: #FF8A80;
   --danger-soft: rgba(255, 138, 128, .12);
-  --track: #232634;
+  --track: #1F3429;
   --overlay: rgba(0, 0, 0, .62);
   --btn-r: 18px;
   --card-r: 22px;
-  --fill: linear-gradient(90deg, #5B7CFF, #8FA4FF);
+  --fill: linear-gradient(90deg, #5A8D7A, #A5E6CC);
   color-scheme: dark;
 }
 
@@ -98,7 +101,7 @@
 @layer components {
   /* The balance block: plain big type in Clean, a glowing card in Midnight. */
   .hero { display: flex; flex-direction: column; gap: 6px; }
-  [data-theme=midnight] .hero { background: linear-gradient(150deg, #1E2650 0%, #14161F 70%); border: 1px solid #2A3156; border-radius: 28px; padding: 22px; }
+  [data-theme=midnight] .hero { background: linear-gradient(150deg, #1A4D3A 0%, #0E1C16 72%); border: 1px solid #2C5443; border-radius: 28px; padding: 22px; }
   .fill { background: var(--fill); }
   .card { display: flex; flex-direction: column; background: var(--surface); border-radius: var(--card-r); }
   [data-theme=midnight] .card { border: 1px solid var(--line); }

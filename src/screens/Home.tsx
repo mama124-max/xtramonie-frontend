@@ -40,13 +40,13 @@ export function Home() {
         <div className="flex flex-col"><span className="text-[13px] text-muted">{greet}, {S.user.name.split(' ')[0]}</span><Wordmark /></div>
         <div className="flex gap-2">
           <IconButton label={`Notifications, ${S.unread} new`} badge={S.unread} onClick={() => ui.go('notes')}><Bell size={19} /></IconButton>
-          <button aria-label="Profile" onClick={() => ui.go('profile')} className="grid size-11 place-items-center rounded-full bg-accent font-display text-sm font-extrabold text-on-accent dark:bg-[#232842] dark:text-[#B7C4FF]">{initials(S.user.name)}</button>
+          <button aria-label="Profile" onClick={() => ui.go('profile')} className="grid size-11 place-items-center rounded-full bg-accent font-display text-sm font-extrabold text-on-accent dark:bg-[#1A4D3A] dark:text-[#D0F4E0]">{initials(S.user.name)}</button>
         </div>
       </header>
 
       <div className="hero">
         <div className="flex items-center justify-between">
-          <span className="text-sm font-semibold text-muted dark:text-[#A8B0D0]">Total savings</span>
+          <span className="text-sm font-semibold text-muted dark:text-[#A5C9B8]">Total savings</span>
           <button onClick={() => ui.go('rewards')} className="inline-flex items-center gap-1 rounded-full bg-surface px-3 py-1.5 font-display text-xs font-extrabold dark:bg-white/10"><Flame size={14} className="text-[#E8590C] dark:text-accent" />{st}-week streak</button>
         </div>
         <span className="num text-[clamp(40px,13vw,56px)] leading-none"><CountUp value={total(S)} /></span>

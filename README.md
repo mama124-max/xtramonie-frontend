@@ -1,105 +1,156 @@
-# Xtramonie (React + Vite + TypeScript + Tailwind)
+# Xtramonie: Front-end
 
-The front-end prototype of Xtramonie, built from PRD v1.0. Two themes from the design canvas:
+**Make saving a habit, not a struggle.**
 
-- **Clean** (light): white, black type, one yellow accent
-- **Midnight** (dark): near-black, electric blue, mint for gains
+Xtramonie is a savings app that helps people in Nigeria build a steady saving habit: small amounts, clear goals,
+automatic saving and visible progress. This repository is the **front-end** (the app people use), built for the
+BeTechified capstone (Advanced Class, Group 3, Sep '26).
 
-Users switch in **Profile → Appearance** (Auto follows the phone).
+| | |
+|---|---|
+| **Live app** | https://xtramonie.vercel.app |
+| **Front-end repo** | https://github.com/mama124-max/xtramonie-frontend |
+| **Backend repo** | https://github.com/umarmusisi/xtramonie-api |
+| **Front-end developer** | Mama S. Ceesay |
+| **Backend developers** | Umar Musisi, Momodu Unique Rekiya |
+| **Product manager** | Chioma Ezeuba |
 
-> Prototype only: data is saved in the browser (localStorage). OTP, PIN, bank and payments are simulated.
+> This is a test version. Payments are simulated by the server, so no real money moves.
 > Real deposits need a licensed custody and payments partner first (PRD §4.0).
 
-## Stack
+---
 
-| Tool | Why |
+## Screenshots
+
+| Welcome | Dashboard | Dashboard (Midnight theme) |
+|---|---|---|
+| ![Welcome](docs/screenshots/01-welcome.png) | ![Dashboard](docs/screenshots/02-home.png) | ![Dashboard, dark](docs/screenshots/02-home-dark.png) |
+
+| Goals | Goal detail and SmartSave | Review a deposit | Review a withdrawal |
+|---|---|---|---|
+| ![Goals](docs/screenshots/03-goals.png) | ![Goal detail](docs/screenshots/04-goal-detail.png) | ![Save](docs/screenshots/05-save-review.png) | ![Withdraw](docs/screenshots/06-withdraw-review.png) |
+
+---
+
+## Tech stack
+
+| Tool | What it does here |
 |---|---|
-| React 19 + TypeScript | Components with types that catch mistakes early |
-| Vite | Fast dev server and build |
-| Tailwind CSS v4 | Styling with utility classes; theme colours come from CSS variables |
-| zustand | Small, simple global state (with `persist` for localStorage) |
-| motion (Framer Motion) | Screen transitions, progress animations, sheets, confetti |
-| lucide-react | Icons |
+| **React 19 + TypeScript** | The screens, built from small reusable components. TypeScript catches mistakes before the app runs. |
+| **Vite** | Fast development server and production build. |
+| **Tailwind CSS v4** | Styling. Every colour is a design token in `src/index.css`, using the Xtramonie green brand palette (`#1A4D3A` `#3A6D5A` `#5A8D7A` `#7ACDA9` `#A5E6CC` `#D0F4E0`), in two themes: **Clean** (light) and **Midnight** (dark). |
+| **zustand** | App state: what's on screen and the data from the server. |
+| **motion** | Screen transitions, progress animations, celebrations. |
+| **lucide-react** | Icons. |
+| **Fetch API** | Talks to the backend REST API (`src/lib/api.ts`). |
+| **Vercel** | Hosting. Every push to `main` updates the live app automatically. |
 
-## Run it
+---
 
-```bash
-npm install
-npm run dev        # open the URL it prints (usually http://localhost:5173)
-npm run build      # type-checks, then builds to dist/
-npm run preview    # serves dist/ to check the build
+## Key features implemented
+
+Mapped to the PRD's user flows (§5.0) and user stories.
+
+**Flow 1: Onboarding**
+- Sign up with name, email, Nigerian phone number (+234) and password, with checks on every field.
+- 6-digit verification code (shown on screen in this test version, since no SMS is sent yet).
+- Create a 4-digit PIN (it also approves withdrawals on the server), then choose an income pattern and saving rhythm.
+- Log in with email and password; the PIN unlocks the app; fingerprint/Face ID option (demo).
+
+**Flow 2: Savings goals**
+- Create a goal: category, name, target amount, target date, frequency, flexible or locked.
+- The app suggests how much to save each day, week or month to reach the goal on time.
+- Goal page: progress ring, 25 / 50 / 75 / 100% milestones, projected finish date, on-track or behind.
+
+**Flow 3: Save money**
+- Choose a pocket, amount and payment method (bank transfer, debit card, wallet), review, then confirm with PIN.
+- Minimum ₦1,000. Receipt with reference number. Milestone and badge celebrations.
+
+**Flow 4: SmartSave (automatic saving)**
+- A fixed amount daily, weekly or monthly (run by the server), with pause, resume and edit.
+- A percentage of each income you log, for irregular pay (for freelancers and small business owners).
+
+**Flow 5: Withdraw**
+- Rules, lock period and fee shown *before* confirming (from the server's withdrawal preview).
+- Confirm with PIN; locked goals can't be withdrawn before their date.
+
+**Progress and motivation (Epics C–E)**
+- Dashboard with total savings, weekly plan, saving streak and goal progress.
+- Notifications from the server (saved, milestone reached, withdrawal, missed saving).
+- Spending log, monthly spending limits with 80% and 100% alerts, round-ups that save spare change.
+- Insights: spending by category, saved vs planned (last 4 weeks), badges.
+- Transaction history with search and filters.
+
+**Quality**
+- Works on phones and desktops; can be installed to the home screen.
+- Clear loading and error states, including a "Waking up the server" banner (the free server sleeps).
+- Every deposit and withdrawal sends an `Idempotency-Key`, so a retry or double tap can never charge twice.
+- Logins expire after 8 hours; the app then asks the person to log in again and keeps their data.
+
+---
+
+## How it works
+
+```
+  Screens (src/screens)          what people see and tap
+        │ call
+        ▼
+  store/remote.ts                one function per server action (login, deposit, withdraw, saveRule…)
+        │ uses
+        ▼
+  lib/api.ts                     sends the request, adds the login token, turns naira into kobo,
+        │                        and turns server errors into messages people understand
+        ▼
+  Xtramonie API (Node.js, Express, MongoDB on Render)
+        │ answers
+        ▼
+  sync() → store/app.ts          saves the fresh data; every screen updates on its own
 ```
 
-## Folder map
+- **Money**: the server counts in kobo (₦1 = 100 kobo); the screens always show naira.
+- **On the server**: accounts, pockets and goals, deposits, withdrawals, SmartSave rules, history, notifications.
+- **On the device only**: income and spending logs, limits, round-up change and badges (not in the backend MVP yet).
+  The money they save (percentage SmartSave, round-ups) is sent to the server as normal deposits.
+
+### Folder map
 
 ```
 src/
-  index.css            Design tokens for Clean and Midnight + Tailwind theme. Start here for any colour change.
-  main.tsx             Mounts the app
-  App.tsx              Shell: theme, screen switching + slide transitions, bottom nav, sheets, toasts, celebrations
-  lib/
-    format.ts          Money (naira), dates, small helpers. Pure functions.
-    constants.ts       Categories, frequencies, payment sources, limits (₦2,000 first deposit, OTP…)
-    savings.ts         Savings maths: suggested amounts, projections, streaks, fees, badges. Pure functions.
-  store/
-    types.ts           Data model (User, Pocket, Rule, Tx, Note, Prefs…)
-    app.ts             useApp: all saved data + every action that changes it (deposit, withdraw, logSpend…)
-    ui.ts              useUi: current screen, back stack, session lock, sheet, toast
-  components/
-    ui/                Design-system pieces: Button, Field, AmountInput, Chip, OptionCard, Switch,
-                       Screen, TopBar, Card, Rows, Hint, ProgressBar, ProgressRing, Sparkline, Sheet, Toast, Confetti
-    PocketCard.tsx     A goal/pocket summary card
-    TxList.tsx         Transaction row and day-grouped list
-  screens/
-    Onboarding.tsx     PRD Flow 1: Welcome, SignUp, Verify, Prefs (+ Processing)
-    Pin.tsx            PIN pad for create / confirm / login / approve / change
-    Home.tsx           Dashboard (Epic C)
-    Pockets.tsx        Goals list, goal detail, PRD Flow 2 (new goal) and Flow 4 (SmartSave)
-    Money.tsx          PRD Flow 3 (save), Flow 5 (withdraw), income, spending, receipt, activity
-    Insights.tsx       Spending by category, limits, saved vs planned, round-ups, streaks and badges
-    Profile.tsx        Profile, appearance, personal details, notifications, log out
+  lib/api.ts          The one place that talks to the server
+  lib/savings.ts      Savings maths: suggestions, projections, streaks, badges (pure functions)
+  lib/format.ts       Money and date formatting
+  lib/constants.ts    Categories, frequencies, payment methods, limits
+  store/remote.ts     Server actions + sync()
+  store/app.ts        App data (useApp)
+  store/ui.ts         Navigation, PIN approval, sheets, toasts (useUi)
+  store/types.ts      Data shapes
+  components/ui/      Design system: Button, Field, AmountInput, Chip, Card, ProgressRing, Sheet, Toast…
+  screens/            Onboarding, Pin, Home, Pockets (goals + SmartSave), Money (save, withdraw, receipts),
+                      Insights, Profile
+  index.css           Design tokens for the Clean and Midnight themes
 ```
 
-## How things connect
+---
 
-1. A **screen** reads data with `useApp()` and the current route with `useUi()`.
-2. To change server data it calls a function in **`store/remote.ts`** (for example `await deposit(pocketId, 5000, 'bank', key)`).
-   Each function calls the server through `lib/api.ts`, then runs `sync()`, which fetches pockets, SmartSave rules,
-   history and notifications and hands them to `applyServer()` in `store/app.ts`.
-3. Things the server doesn't have yet (income, spending, budgets, round-up change, percentage SmartSave, badges) are
-   **actions in `store/app.ts`** and stay on the device.
-4. It moves between screens with `useUi().go('pocket', { id })`, `back()` or `reset('home')`.
-5. Money actions that need approval go through `useUi().auth(fn, why)`, which shows the PIN screen first and passes the PIN to `fn`.
-6. Milestones (from the server) and badges queue celebrations; `App.tsx` shows them when you are back on a normal screen.
+## Run it locally
 
-To add a screen: make the component in `screens/`, add its name to `ScreenName` in `store/ui.ts`, and register it in `SCREENS` in `App.tsx`.
+```bash
+npm install
+npm run dev        # open http://localhost:5173
+npm run build      # type-check and build to dist/
+```
 
-## Theming
+The app uses the live backend by default. To use another server (for example the backend running on your own
+computer), copy `.env.example` to `.env.local`, set `VITE_API_URL`, and restart `npm run dev`.
 
-Every colour is a semantic token (`bg`, `surface`, `ink`, `muted`, `primary`, `accent`, `pos`, `warn`, `danger`…) defined twice in `index.css`: once for `[data-theme=clean]`, once for `[data-theme=midnight]`. Use the Tailwind classes (`bg-surface`, `text-muted`, `bg-primary`…) and never hard-code a hex in a component. For a one-off difference between themes use the `dark:` variant.
+**Testing tips**: use a new email and phone number for each test account; the 6-digit code appears on screen;
+the first request after a quiet period can take about a minute while the free server wakes up.
 
-## Splitting the work
+---
 
-| Person | Owns |
-|---|---|
-| Onboarding and security | `screens/Onboarding.tsx`, `screens/Pin.tsx` |
-| Goals and SmartSave | `screens/Pockets.tsx`, goal/rule actions in `store/app.ts` |
-| Money movement | `screens/Money.tsx`, deposit/withdraw actions |
-| Insights and motivation | `screens/Home.tsx`, `screens/Insights.tsx`, `lib/savings.ts` |
-| Design system | `index.css`, `components/ui/*` |
+## Next steps
 
-## The backend
-
-- Server: https://github.com/umarmusisi/xtramonie-api (guide: `docs/FRONTEND_GUIDE.md`). Live: https://xtramonie-api.onrender.com/health
-- The app uses the live server by default. To use another one (for example the backend running on your laptop),
-  create a file `.env.local` with `VITE_API_URL=http://localhost:3000/api/v1` and restart `npm run dev`.
-- Money is sent in **kobo** (`toKobo` / `fromKobo` in `lib/api.ts`); screens always work in naira.
-- Deposits and withdrawals send an `Idempotency-Key`, made once per review screen, so a retry never charges twice.
-- The free server sleeps after 15 minutes: the app wakes it on start and shows a banner while it does.
-- Logins last 8 hours; after that the app sends the person to **Log in** and keeps their data.
-- Sign-up: the test server returns the 6-digit code (`devOtp`) and the Verify screen shows it, because no SMS is sent yet.
-
-## Testing tips
-
-- Use a new email and phone number for each test account (the server rejects duplicates).
-- Payments are simulated by the server and always succeed.
+- "Send code again" and password reset, once the backend adds them.
+- Real SMS codes and a licensed payments partner (Paystack / Flutterwave) before real money.
+- Move income, spending and round-ups to the server so they follow the person across devices.
+- Analytics for the PRD's success metrics (weekly active savers, activation, SmartSave adoption).

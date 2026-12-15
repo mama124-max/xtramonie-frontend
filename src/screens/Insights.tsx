@@ -145,11 +145,11 @@ export function Rewards() {
     <Screen>
       <TopBar title="Streaks and badges" fallback="insights" />
       <div className="hero items-center text-center">
-        <span className="grid size-16 place-items-center rounded-full bg-accent text-on-accent dark:bg-primary dark:text-white"><Flame size={32} /></span>
+        <span className="grid size-16 place-items-center rounded-full bg-accent text-on-accent dark:bg-primary dark:text-on-primary"><Flame size={32} /></span>
         <span className="num text-6xl">{st}</span>
         <span className="font-display font-bold">week{st === 1 ? '' : 's'} in a row</span>
         <div className="mt-3 grid w-full grid-cols-12 gap-1.5" aria-label="Saving weeks, last 12 weeks">
-          {hist.map((w, i) => <span key={w.start} title={`${fmtDate(w.start, false)}: ${naira(w.saved)}`} className={clsx('aspect-square rounded-md', w.hit ? 'bg-ink dark:bg-primary' : 'bg-track', i === hist.length - 1 && 'ring-2 ring-accent ring-offset-2 ring-offset-bg dark:ring-offset-[#14161F]')} />)}
+          {hist.map((w, i) => <span key={w.start} title={`${fmtDate(w.start, false)}: ${naira(w.saved)}`} className={clsx('aspect-square rounded-md', w.hit ? 'bg-ink dark:bg-primary' : 'bg-track', i === hist.length - 1 && 'ring-2 ring-accent ring-offset-2 ring-offset-bg dark:ring-offset-[#0E1C16]')} />)}
         </div>
         <small className="text-xs text-muted">Last 12 weeks · any deposit, SmartSave or round-up counts</small>
       </div>
@@ -160,7 +160,7 @@ export function Rewards() {
           const won = S.badges.includes(c.id), v = Math.min(c.goal, c.val(S, now));
           return (
             <div key={c.id} className={clsx('card items-center gap-1.5 p-4 text-center', won && 'ring-2 ring-accent dark:ring-primary')}>
-              <span className={clsx('grid size-14 place-items-center rounded-full', won ? 'bg-accent text-on-accent dark:bg-primary dark:text-white' : 'bg-track text-muted')}><Award size={26} /></span>
+              <span className={clsx('grid size-14 place-items-center rounded-full', won ? 'bg-accent text-on-accent dark:bg-primary dark:text-on-primary' : 'bg-track text-muted')}><Award size={26} /></span>
               <b className="font-display text-sm">{c.name}</b>
               <small className="text-xs leading-snug text-muted">{c.desc}</small>
               {won ? <span className="mt-1 rounded-full bg-pos-soft px-2.5 py-0.5 text-[11px] font-bold text-pos">Earned</span> : <><ProgressBar value={(v / c.goal) * 100} ticks={false} /><small className="text-xs text-muted">{c.money ? `${nairaShort(v)} / ${nairaShort(c.goal)}` : `${v} / ${c.goal}`}</small></>}

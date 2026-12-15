@@ -56,7 +56,7 @@ export function PocketDetail() {
         <>
           <div className="self-center"><ProgressRing value={value}><div className="num text-5xl">{value}%</div><div className="text-sm text-muted">{naira(p.saved)}<br />of {naira(p.target)}</div></ProgressRing></div>
           <div className="flex justify-center gap-2">
-            {[25, 50, 75, 100].map((m) => <span key={m} className={'inline-flex h-8 items-center rounded-full px-3 font-display text-xs font-extrabold ' + (value >= m ? 'bg-accent text-on-accent dark:bg-primary dark:text-white' : 'border border-line text-muted')}>{m}%</span>)}
+            {[25, 50, 75, 100].map((m) => <span key={m} className={'inline-flex h-8 items-center rounded-full px-3 font-display text-xs font-extrabold ' + (value >= m ? 'bg-accent text-on-accent dark:bg-primary dark:text-on-primary' : 'border border-line text-muted')}>{m}%</span>)}
           </div>
           <Card>
             <Rows rows={[['Target date', p.date ? fmtDate(fromYmd(p.date)) : 'None'], ['Plan', value >= 100 ? 'Goal complete' : r?.type === 'amount' && r.active ? `${naira(r.amount)} ${FREQ[r.freq].label.toLowerCase()}` : `${naira(sug)} ${FREQ[p.freq].label.toLowerCase()}`], ['Projected finish', pr ? fmtDate(pr.at) : value >= 100 ? 'Done' : 'Make a deposit to see']]} />
