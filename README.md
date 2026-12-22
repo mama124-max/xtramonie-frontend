@@ -52,7 +52,7 @@ BeTechified capstone (Advanced Class, Group 3, Sep '26).
 Mapped to the PRD's user flows (§5.0) and user stories.
 
 **Flow 1: Onboarding**
-- Sign up with name, email, Nigerian phone number (+234) and password, with checks on every field.
+- Sign up with name, email, country from an A to Z list with dial codes (for example Nigeria +234 or The Gambia +220), phone number and password, with checks on every field.
 - 6-digit verification code (shown on screen in this test version, since no SMS is sent yet), with a **Send a new code** button (60-second wait, as the server requires). If sign-up or log-in finds an account that was never verified, the app offers a new code too.
 - Create a 4-digit PIN (it also approves withdrawals on the server), then choose an income pattern and saving rhythm.
 - Log in with email and password; the PIN unlocks the app; fingerprint/Face ID option (demo).
@@ -120,7 +120,7 @@ Mapped to the PRD's user flows (§5.0) and user stories.
 ```
 src/
   lib/api.ts          The one place that talks to the server
-  components/Logo.tsx The brand logo (public/xtramonie-logo.jpeg)
+  components/Logo.tsx The brand logo comes from public/xtramonie-logo.png (light theme) and public/xtramonie-logo-dark.png (Midnight theme)
   lib/savings.ts      Savings maths: suggestions, projections, streaks, badges (pure functions)
   lib/format.ts       Money and date formatting
   lib/constants.ts    Categories, frequencies, payment methods, limits
