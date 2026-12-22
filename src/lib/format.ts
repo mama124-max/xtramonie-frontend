@@ -1,4 +1,5 @@
 // Pure helpers: money, dates and small string utilities. No app state in here.
+import { getCountries, getCountryCallingCode, parsePhoneNumberFromString } from 'libphonenumber-js/min';
 
 export const DAY = 86_400_000;
 
@@ -23,7 +24,42 @@ export const uid = () => Date.now().toString(36) + Math.random().toString(36).sl
 export const makeRef = () => 'XTM-' + Math.floor(10_000_000 + Math.random() * 90_000_000);
 export const initials = (n: string) => n.trim().split(/\s+/).slice(0, 2).map((w) => w[0] ?? '').join('').toUpperCase();
 export const firstName = (n: string) => n.trim().split(/\s+/)[0] ?? '';
-export const maskPhone = (p: string) => `+234 ${p.slice(0, 3)} ${p.slice(3, 6)} ${p.slice(6)}`;
+const regionNames = new Intl.DisplayNames(['en'], { type: 'region' });
+export const PHONE_COUNTRIES = getCountries()
+  .map((code) => ({
+    code,
+    name: regionNames.of(code) ?? code,
+    dialCode: `+${getCountryCallingCode(code)}`,
+  }))
+  .sort((a, b) => a.name.localeCompare(b.name, 'en'));
+export type PhoneCountry = (typeof PHONE_COUNTRIES)[number];
+const nigeria = PHONE_COUNTRIES.find((country) => country.code === 'NG');
+if (!nigeria) throw new Error('Nigeria is missing from the phone country metadata');
+export const DEFAULT_PHONE_COUNTRY: PhoneCountry = nigeria;
+
+export function phoneParts(p: string) {
+  const digits = p.replace(/\D/g, '');
+  const parsed = parsePhoneNumberFromString(p.startsWith('+') ? p : `+${digits}`);
+  const matched = parsed?.country
+    ? PHONE_COUNTRIES.find((c) => c.code === parsed.country)
+    : [...PHONE_COUNTRIES]
+      .sort((a, b) => b.dialCode.length - a.dialCode.length)
+      .find((c) => digits.startsWith(c.dialCode.slice(1)));
+  const country: PhoneCountry = matched ?? DEFAULT_PHONE_COUNTRY;
+  return {
+    country,
+    digits: parsed?.country === country.code
+      ? parsed.nationalNumber
+      : matched
+      ? digits.slice(country.dialCode.length - 1)
+      : digits.length === 11 && digits[0] === '0' ? digits.slice(1) : digits,
+  };
+}
+
+export const maskPhone = (p: string) => {
+  const { country, digits } = phoneParts(p);
+  return digits ? `${country.dialCode} ${'•'.repeat(Math.max(0, digits.length - 3))}${digits.slice(-3)}` : '';
+};
 
 /* Dates: always local time. */
 export const sod = (t: number) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };

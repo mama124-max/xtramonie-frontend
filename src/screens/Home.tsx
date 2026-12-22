@@ -5,6 +5,7 @@ import { ArrowUpRight, Bell, ChevronRight, Coins, Flame, Plus, ReceiptText, Targ
 import { Button, IconButton } from '../components/ui/Button';
 import { Empty, SectionHead } from '../components/ui/Layout';
 import { ProgressBar, Sparkline } from '../components/ui/Progress';
+import { Logo } from '../components/Logo';
 import { PocketCard } from '../components/PocketCard';
 import { TxRow } from '../components/TxList';
 import { SPEND, FREQ } from '../lib/constants';
@@ -13,7 +14,6 @@ import { CHALLENGES, missed, monthIncome, monthSaved, monthSpend, plannedWeek, s
 import { useApp } from '../store/app';
 import { useUi } from '../store/ui';
 import type { SpendCat } from '../store/types';
-import { Wordmark } from './Onboarding';
 
 /** Counts up to a new total instead of jumping. */
 function CountUp({ value }: { value: number }) {
@@ -37,7 +37,10 @@ export function Home() {
   return (
     <section className="flex flex-col gap-6 px-5 pb-8 pt-5">
       <header className="flex items-center justify-between">
-        <div className="flex flex-col"><span className="text-[13px] text-muted">{greet}, {S.user.name.split(' ')[0]}</span><Wordmark /></div>
+        <div className="flex min-w-0 flex-col">
+          <span className="text-[13px] text-muted">{greet}, {S.user.name.split(' ')[0]}</span>
+          <Logo className="mt-1 h-12 w-16 rounded-xl" />
+        </div>
         <div className="flex gap-2">
           <IconButton label={`Notifications, ${S.unread} new`} badge={S.unread} onClick={() => ui.go('notes')}><Bell size={19} /></IconButton>
           <button aria-label="Profile" onClick={() => ui.go('profile')} className="grid size-11 place-items-center rounded-full bg-accent font-display text-sm font-extrabold text-on-accent dark:bg-[#1A4D3A] dark:text-[#D0F4E0]">{initials(S.user.name)}</button>

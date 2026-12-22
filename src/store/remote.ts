@@ -3,7 +3,7 @@
 // Server shapes are translated to app shapes here, so the screens never deal with kobo or server field names.
 import { ApiError, api, fromKobo, newKey, toKobo, token } from '../lib/api';
 import { CATS } from '../lib/constants';
-import { naira } from '../lib/format';
+import { naira, phoneParts } from '../lib/format';
 import { useApp } from './app';
 import type { Freq, Income, Note, NoteKind, Pocket, PocketCat, Prefs, Rule, Source, Tx, User } from './types';
 
@@ -22,7 +22,7 @@ interface SRule {
   _id: string; pocket: { _id: string; name: string } | null; amount: number; frequency: Freq;
   status: 'active' | 'paused' | 'cancelled'; nextRunAt: string; fundingSource?: 'card' | 'bank_transfer' | 'wallet';
 }
-interface SUser { _id?: string; id?: string; fullName: string; email: string; phone?: string; incomePattern?: 'fixed' | 'irregular' | 'daily_sales' }
+interface SUser { _id?: string; id?: string; fullName: string; email: string; phone?: string; incomePattern?: 'fixed' | 'irregular' | 'daily_sales'; monthlyIncome?: number | null }
 
 /* ---------- Translators ---------- */
 const INCOME_TO_SERVER: Record<Income, 'fixed' | 'irregular' | 'daily_sales'> = { salary: 'fixed', irregular: 'irregular', sales: 'daily_sales', allowance: 'irregular' };
@@ -34,8 +34,12 @@ const NOTE_KIND: Record<SNote['type'], NoteKind> = { contribution: 'info', withd
 
 const day = (iso: string | null | undefined) => (iso ? iso.slice(0, 10) : '');
 const shortRef = (r: string) => { const [p, rest = ''] = r.split('-'); return `${p}-${rest.slice(0, 8).toUpperCase()}`; };
-/** The app shows "+234 803 123 4567"; the server stores "+2348031234567". */
-const phoneFromServer = (p = '') => p.replace(/^\+?234/, '');
+/** Keep the full international number the server stores. */
+const phoneFromServer = (p = '') => {
+  if (!p) return '';
+  const { country, digits } = phoneParts(p);
+  return country.dialCode + digits;
+};
 
 function toPocket(p: SPocket, rules: SRule[]): Pocket {
   const cat: PocketCat = p.category in CATS ? (p.category as PocketCat) : 'other';
@@ -95,7 +99,7 @@ export async function sync(celebrate = false): Promise<void> {
 export async function register(f: { name: string; email: string; phone: string; password: string }, income: Income) {
   const r = await api<{ devOtp?: string }>('/auth/register', {
     method: 'POST',
-    body: { fullName: f.name, email: f.email, phone: '+234' + f.phone, password: f.password, incomePattern: INCOME_TO_SERVER[income] },
+    body: { fullName: f.name, email: f.email, phone: f.phone, password: f.password, incomePattern: INCOME_TO_SERVER[income] },
   });
   return r.devOtp ?? '';
 }
@@ -115,6 +119,43 @@ export async function login(email: string, password: string): Promise<{ user: Us
     user: { name: me.fullName, email: me.email, phone: phoneFromServer(me.phone) },
     income: INCOME_FROM_SERVER[me.incomePattern ?? 'irregular'] ?? 'irregular',
   };
+}
+
+/** Ask for a new verification code. Returns the test code the server sends back while there is no SMS provider. */
+export async function resendOtp(email: string) {
+  const r = await api<{ devOtp?: string }>('/auth/resend-otp', { method: 'POST', body: { email } });
+  return r.devOtp ?? '';
+}
+
+/** Forgot password, step 1: the server sends a reset code (shown on screen in this test version). */
+export async function forgotPassword(email: string) {
+  const r = await api<{ devOtp?: string }>('/auth/forgot-password', { method: 'POST', body: { email } });
+  return r.devOtp ?? '';
+}
+
+/** Forgot password, step 2: set a new password with the code. Every old login is signed out by the server. */
+export async function resetPassword(email: string, code: string, newPassword: string) {
+  await api('/auth/reset-password', { method: 'POST', body: { email, code, newPassword } });
+  token.clear();
+}
+
+/** The saved profile settings (name, income pattern, monthly income in naira or null). */
+export async function getProfile(): Promise<{ name: string; income: Income; monthlyIncome: number | null }> {
+  const me = await api<SUser>('/auth/me');
+  return {
+    name: me.fullName,
+    income: INCOME_FROM_SERVER[me.incomePattern ?? 'irregular'] ?? 'irregular',
+    monthlyIncome: me.monthlyIncome == null ? null : fromKobo(me.monthlyIncome),
+  };
+}
+
+/** Save profile settings. Send only what changed. Email and phone can't be changed (the server refuses). */
+export async function updateProfile(c: { name?: string; income?: Income; monthlyIncome?: number | null }) {
+  const body: Record<string, unknown> = {};
+  if (c.name !== undefined) body.fullName = c.name;
+  if (c.income !== undefined) body.incomePattern = INCOME_TO_SERVER[c.income];
+  if (c.monthlyIncome !== undefined) body.monthlyIncome = c.monthlyIncome === null ? null : toKobo(c.monthlyIncome);
+  await api('/auth/me', { method: 'PATCH', body });
 }
 
 /** The server checks this PIN for withdrawals. */

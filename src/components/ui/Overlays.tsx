@@ -20,7 +20,7 @@ export function Sheet() {
         <div className="absolute inset-0 z-30">
           <motion.div className="absolute inset-0 bg-[var(--overlay)]" onClick={close} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} />
           <motion.div ref={ref} role="dialog" aria-modal="true"
-            className="no-scrollbar absolute inset-x-0 bottom-0 flex max-h-[90%] flex-col gap-4 overflow-y-auto rounded-t-[30px] bg-bg px-5 pb-7 pt-3 dark:border-t dark:border-line"
+            className="no-scrollbar absolute inset-x-0 bottom-0 mx-auto flex max-h-[90%] w-full max-w-[520px] flex-col gap-4 overflow-y-auto rounded-t-[30px] bg-bg px-5 pb-7 pt-3 dark:border-t dark:border-line"
             initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }} transition={{ type: 'spring', stiffness: 320, damping: 34 }}>
             <span className="mx-auto h-1.5 w-11 rounded-full bg-line" aria-hidden="true" />
             {sheet}
@@ -39,7 +39,7 @@ export function Toast() {
     return () => clearTimeout(t);
   }, [toast]);
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-24 z-40 flex justify-center px-5" role="status" aria-live="polite">
+    <div className="pointer-events-none absolute inset-x-0 bottom-24 z-40 flex justify-center px-5 desk:bottom-10" role="status" aria-live="polite">
       <AnimatePresence>
         {toast && (
           <motion.div key={toast.id} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }}

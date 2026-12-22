@@ -75,7 +75,8 @@ export async function api<T>(path: string, { method = 'GET', body, key, timeoutM
   if (res.status === 204) return null as T;
   const text = await res.text();
   let data: { error?: string; details?: string[] } | null = null;
-  try { data = text ? JSON.parse(text) : null; } catch { data = { error: text }; } // 429 replies are plain text
+  let isJson = true;
+  try { data = text ? JSON.parse(text) : null; } catch { data = { error: text }; isJson = false; } // the rate-limit 429 reply is plain text
 
   if (res.status === 401 && t && !keepSession && !path.startsWith('/auth/')) {
     token.clear();
@@ -86,7 +87,7 @@ export async function api<T>(path: string, { method = 'GET', body, key, timeoutM
     const message = res.status >= 500
       ? 'Something went wrong on our side. Please try again.'
       : res.status === 429
-        ? 'Too many tries. Please wait a few minutes and try again.'
+        ? (isJson && data?.error ? data.error : 'Too many tries. Please wait a few minutes and try again.')
         : data?.details?.[0] ?? data?.error ?? 'Something went wrong. Please try again.';
     throw new ApiError(res.status, message);
   }

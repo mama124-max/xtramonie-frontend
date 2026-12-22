@@ -2,7 +2,7 @@ import clsx from 'clsx';
 import { useId, type InputHTMLAttributes, type ReactNode } from 'react';
 import { cleanAmount } from '../../lib/format';
 
-/** A labelled text input with an optional prefix (₦, +234) and an error line. */
+/** A labelled text input with an optional prefix (₦, a country dial code) and an error line. */
 export function Field({ label, hint, prefix, error, className, ...rest }:
   InputHTMLAttributes<HTMLInputElement> & { label: ReactNode; hint?: string; prefix?: string; error?: string }) {
   const id = useId();
@@ -31,12 +31,12 @@ export function AmountInput({ value, onChange, error, label = 'Amount in Naira',
 
   return (
     <div className="flex flex-col items-center gap-1">
-      <label className="flex cursor-text items-baseline justify-center gap-1 py-1 font-display text-[52px] font-extrabold tracking-tight">
-        <span className="text-4xl text-muted">₦</span>
+      <label className="flex max-w-full cursor-text items-baseline justify-center gap-1 py-1 font-display text-[clamp(38px,12vw,52px)] font-extrabold tracking-tight">
+        <span className="text-[0.7em] text-muted">₦</span>
         <input
           inputMode="decimal" autoComplete="off" placeholder="0" aria-label={label} autoFocus={autoFocus}
           value={formattedValue} onChange={(e) => onChange(cleanAmount(e.target.value))}
-          className="w-[10ch] bg-transparent outline-none placeholder:text-line"
+          className="w-[9ch] min-w-0 bg-transparent outline-none placeholder:text-line"
         />
       </label>
       {error && <p role="alert" className="text-center text-[13px] font-semibold text-danger">{error}</p>}

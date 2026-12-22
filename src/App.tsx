@@ -4,13 +4,14 @@ import { AnimatePresence, motion } from 'motion/react';
 import { ArrowUpRight, Award, ChartColumn, Coins, House, List, Plus, ReceiptText, Star, Target, User, Wallet } from 'lucide-react';
 import { useEffect, useState, type ComponentType } from 'react';
 import { Button } from './components/ui/Button';
+import { Logo } from './components/Logo';
 import { Confetti, Sheet, Toast } from './components/ui/Overlays';
 import { CHALLENGES } from './lib/savings';
 import { setOnUnauthorized, token, wakeServer } from './lib/api';
 import { sync } from './store/remote';
 import { useApp } from './store/app';
 import { TABS, useUi, type ScreenName } from './store/ui';
-import { Login, Prefs, Processing, SignUp, Verify, Welcome } from './screens/Onboarding';
+import { ForgotPassword, Login, Prefs, ResetPassword, Processing, SignUp, Verify, Welcome } from './screens/Onboarding';
 import { Pin } from './screens/Pin';
 import { Home } from './screens/Home';
 import { GoalNew, PocketDetail, Pockets, SmartSave } from './screens/Pockets';
@@ -19,12 +20,12 @@ import { Insights, Rewards } from './screens/Insights';
 import { EditProfile, Notes, Profile } from './screens/Profile';
 
 const SCREENS: Record<ScreenName, ComponentType> = {
-  welcome: Welcome, signup: SignUp, verify: Verify, login: Login, pin: Pin, prefs: Prefs, processing: Processing,
+  welcome: Welcome, signup: SignUp, verify: Verify, login: Login, forgot: ForgotPassword, reset: ResetPassword, pin: Pin, prefs: Prefs, processing: Processing,
   home: Home, pockets: Pockets, insights: Insights, profile: Profile,
   pocket: PocketDetail, goalNew: GoalNew, smart: SmartSave, save: Save, withdraw: Withdraw, income: Income, spend: Spend,
   receipt: Receipt, activity: Activity, rewards: Rewards, notes: Notes, editProfile: EditProfile,
 };
-const PUBLIC: ScreenName[] = ['welcome', 'signup', 'verify', 'login', 'pin', 'prefs', 'processing'];
+const PUBLIC: ScreenName[] = ['welcome', 'signup', 'verify', 'login', 'forgot', 'reset', 'pin', 'prefs', 'processing'];
 
 function useTheme() {
   const mode = useApp((s) => s.prefs.mode);
@@ -50,7 +51,7 @@ function BottomNav() {
     </button>
   );
   return (
-    <nav aria-label="Main" className="grid h-20 shrink-0 grid-cols-5 items-center border-t border-line bg-bg/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-md">
+    <nav aria-label="Main" className="desk:hidden grid h-20 shrink-0 grid-cols-5 items-center border-t border-line bg-bg/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-md">
       {tab('home', 'Home', House)}
       {tab('pockets', 'Goals', Wallet)}
       <button aria-label="Quick actions" onClick={() => openSheet(<QuickActions />)}
@@ -58,6 +59,33 @@ function BottomNav() {
       {tab('insights', 'Insights', ChartColumn)}
       {tab('profile', 'Profile', User)}
     </nav>
+  );
+}
+
+/** The desktop menu: replaces the bottom bar on wide screens (1024px and up). */
+function Sidebar() {
+  const { route, go, openSheet } = useUi();
+  const item = (name: ScreenName, label: string, Icon: typeof House) => {
+    const on = route.name === name;
+    return (
+      <button key={name} onClick={() => go(name)} aria-current={on ? 'page' : undefined}
+        className={clsx('flex h-12 items-center gap-3 rounded-2xl px-4 font-display text-[15px] font-bold transition', on ? 'bg-surface text-ink dark:text-accent' : 'text-muted hover:bg-surface')}>
+        <Icon size={21} strokeWidth={on ? 2.4 : 1.9} />{label}
+      </button>
+    );
+  };
+  return (
+    <aside aria-label="Main" className="hidden w-64 shrink-0 flex-col gap-1.5 overflow-y-auto border-r border-line bg-bg px-4 py-6 desk:flex">
+      <Logo className="mb-5 h-24 w-28 rounded-2xl object-left" />
+      {item('home', 'Home', House)}
+      {item('pockets', 'Goals', Wallet)}
+      {item('insights', 'Insights', ChartColumn)}
+      {item('profile', 'Profile', User)}
+      <button onClick={() => openSheet(<QuickActions />)}
+        className="mt-4 inline-flex h-12 items-center justify-center gap-2 rounded-full bg-ink px-4 font-display text-[15px] font-bold text-bg transition hover:opacity-90 dark:bg-primary dark:text-on-primary">
+        <Plus size={20} />Quick actions
+      </button>
+    </aside>
   );
 }
 
@@ -169,14 +197,17 @@ export default function App() {
   const blocked = needsLogin && (!user || !unlocked);
   useEffect(() => { if (blocked) reset(user && token.get() ? 'pin' : 'welcome', user && token.get() ? { mode: 'login' } : {}); }, [blocked, user, reset]);
 
+  const showNav = unlocked && !blocked && !PUBLIC.includes(route.name); // the desktop side menu
   const Current = SCREENS[route.name];
   const key = route.name + JSON.stringify(route.params);
   return (
-    <div className="relative mx-auto flex h-dvh max-w-[440px] flex-col overflow-hidden bg-bg text-ink transition-colors sm:mt-5 sm:h-[min(920px,calc(100dvh-40px))] sm:rounded-[40px] sm:border sm:border-line sm:shadow-[0_40px_90px_-30px_rgba(0,0,0,.35)]">
+    <div className="relative mx-auto flex h-dvh max-w-[440px] flex-col overflow-hidden bg-bg text-ink transition-colors framed:mt-5 framed:h-[min(920px,calc(100dvh-40px))] framed:max-w-[480px] framed:rounded-[40px] framed:border framed:border-line framed:shadow-[0_40px_90px_-30px_rgba(0,0,0,.35)] desk:h-dvh desk:max-w-none desk:flex-row">
+      {showNav && <Sidebar />}
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
       <ServerBanner />
       <main className="no-scrollbar relative flex-1 overflow-y-auto overflow-x-hidden">
         <AnimatePresence mode="popLayout" initial={false} custom={dir}>
-          <motion.div key={key} custom={dir} className="min-h-full"
+          <motion.div key={key} custom={dir} className={clsx('mx-auto min-h-full w-full', showNav ? 'desk:max-w-[720px]' : 'desk:max-w-[480px]')}
             initial={dir === 0 ? { opacity: 0, y: 8 } : { opacity: 0, x: dir * 36 }} animate={{ opacity: 1, x: 0, y: 0 }} exit={{ opacity: 0, x: dir * -24 }}
             transition={{ duration: 0.28, ease: [0.2, 0.8, 0.2, 1] }}
             onAnimationStart={() => document.querySelector('main')?.scrollTo({ top: 0 })}>
@@ -185,6 +216,7 @@ export default function App() {
         </AnimatePresence>
       </main>
       {TABS.includes(route.name) && unlocked && <BottomNav />}
+      </div>
       <Toast />
       <Sheet />
       <Confetti burst={burst} />

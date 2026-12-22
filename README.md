@@ -53,9 +53,11 @@ Mapped to the PRD's user flows (§5.0) and user stories.
 
 **Flow 1: Onboarding**
 - Sign up with name, email, Nigerian phone number (+234) and password, with checks on every field.
-- 6-digit verification code (shown on screen in this test version, since no SMS is sent yet).
+- 6-digit verification code (shown on screen in this test version, since no SMS is sent yet), with a **Send a new code** button (60-second wait, as the server requires). If sign-up or log-in finds an account that was never verified, the app offers a new code too.
 - Create a 4-digit PIN (it also approves withdrawals on the server), then choose an income pattern and saving rhythm.
 - Log in with email and password; the PIN unlocks the app; fingerprint/Face ID option (demo).
+- **Forgot password**: enter your email, then the 6-digit code and a new password; after the reset the person logs in again (the server signs out every old session).
+- **Profile settings**: change your name and monthly income (optional), and your income pattern in Saving preferences. These are saved on the server (`PATCH /auth/me`). Email and phone are shown but locked, because changing them needs a new verification.
 
 **Flow 2: Savings goals**
 - Create a goal: category, name, target amount, target date, frequency, flexible or locked.
@@ -82,7 +84,8 @@ Mapped to the PRD's user flows (§5.0) and user stories.
 - Transaction history with search and filters.
 
 **Quality**
-- Works on phones and desktops; can be installed to the home screen.
+- **Responsive**: small phones (320px) to large desktops. Phones use the full screen; tablets show the app as a phone-shaped card; desktops (1024px and wider) get a side menu and a wider content column. The PIN pad, money amount and forms resize to fit short and narrow screens. Can be installed to the home screen.
+- The Xtramonie brand logo is on the welcome, log-in, PIN and home screens, and is the browser tab icon.
 - Clear loading and error states, including a "Waking up the server" banner (the free server sleeps).
 - Every deposit and withdrawal sends an `Idempotency-Key`, so a retry or double tap can never charge twice.
 - Logins expire after 8 hours; the app then asks the person to log in again and keeps their data.
@@ -108,7 +111,7 @@ Mapped to the PRD's user flows (§5.0) and user stories.
 ```
 
 - **Money**: the server counts in kobo (₦1 = 100 kobo); the screens always show naira.
-- **On the server**: accounts, pockets and goals, deposits, withdrawals, SmartSave rules, history, notifications.
+- **On the server**: accounts (sign-up, codes, log-in, password reset, profile), pockets and goals, deposits, withdrawals, SmartSave rules, history, notifications.
 - **On the device only**: income and spending logs, limits, round-up change and badges (not in the backend MVP yet).
   The money they save (percentage SmartSave, round-ups) is sent to the server as normal deposits.
 
@@ -117,6 +120,7 @@ Mapped to the PRD's user flows (§5.0) and user stories.
 ```
 src/
   lib/api.ts          The one place that talks to the server
+  components/Logo.tsx The brand logo (public/xtramonie-logo.jpeg)
   lib/savings.ts      Savings maths: suggestions, projections, streaks, badges (pure functions)
   lib/format.ts       Money and date formatting
   lib/constants.ts    Categories, frequencies, payment methods, limits
@@ -150,7 +154,8 @@ the first request after a quiet period can take about a minute while the free se
 
 ## Next steps
 
-- "Send code again" and password reset, once the backend adds them.
+- Change email or phone with re-verification, once the backend supports it.
+- Show the "people like you" savings comparison (`GET /insights/benchmark`), which the backend already offers.
 - Real SMS codes and a licensed payments partner (Paystack / Flutterwave) before real money.
 - Move income, spending and round-ups to the server so they follow the person across devices.
 - Analytics for the PRD's success metrics (weekly active savers, activation, SmartSave adoption).

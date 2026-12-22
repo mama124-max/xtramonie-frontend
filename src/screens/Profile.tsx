@@ -8,13 +8,13 @@ import { Empty, Screen, TopBar } from '../components/ui/Layout';
 import { Switch } from '../components/ui/Choice';
 import { dayLabel } from '../components/TxList';
 import { INCOME, FREQ } from '../lib/constants';
-import { clock, initials, maskPhone } from '../lib/format';
+import { cleanAmount, clock, initials, maskPhone, phoneParts } from '../lib/format';
 import { token } from '../lib/api';
-import { markAllRead } from '../store/remote';
+import { getProfile, markAllRead, updateProfile } from '../store/remote';
 import { useApp } from '../store/app';
 import { useUi } from '../store/ui';
 import type { Mode, NoteKind } from '../store/types';
-import { normPhone, validEmail, validName, validPhone } from './Onboarding';
+import { validName } from './Onboarding';
 
 function Row({ icon, label, sub, onClick, danger }: { icon: ReactNode; label: string; sub?: string; onClick: () => void; danger?: boolean }) {
   return (
@@ -99,26 +99,49 @@ function DeleteAll() {
 
 export function EditProfile() {
   const S = useApp(), ui = useUi();
-  const [f, setF] = useState({ name: S.user?.name ?? '', email: S.user?.email ?? '', phone: S.user?.phone ?? '' });
+  const phone = phoneParts(S.user?.phone ?? '');
+  const [name, setName] = useState(S.user?.name ?? '');
+  const [monthly, setMonthly] = useState('');            // naira, as typed; empty = not set
+  const [loaded, setLoaded] = useState(false), [busy, setBusy] = useState(false);
   const [err, setErr] = useState<Record<string, string>>({});
-  const submit = (e: FormEvent) => {
+  // Fetch the saved settings from the server (name and monthly income live there).
+  useEffect(() => {
+    let alive = true;
+    getProfile()
+      .then((p) => { if (alive) { setName(p.name); setMonthly(p.monthlyIncome == null ? '' : String(p.monthlyIncome)); } })
+      .catch(() => { /* keep what the app already has */ })
+      .finally(() => { if (alive) setLoaded(true); });
+    return () => { alive = false; };
+  }, []);
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const phone = normPhone(f.phone), E: Record<string, string> = {};
-    if (!validName(f.name)) E.name = 'Enter your first and last name';
-    if (!validEmail(f.email)) E.email = 'Enter a valid email address';
-    if (!validPhone(phone)) E.phone = 'Enter a valid Nigerian number';
+    if (busy || !S.user) return;
+    const E: Record<string, string> = {};
+    if (!validName(name)) E.name = 'Enter your first and last name';
+    const income = monthly.trim() === '' ? null : Number(cleanAmount(monthly));
+    if (income !== null && !(income > 0)) E.monthly = 'Enter an amount above zero, or leave it empty';
     setErr(E); if (Object.keys(E).length) return;
-    S.updateUser({ name: f.name.trim().replace(/\s+/g, ' '), email: f.email.trim(), phone }); ui.back('profile'); ui.showToast('Details saved');
+    const clean = name.trim().replace(/\s+/g, ' ');
+    setBusy(true);
+    try {
+      await updateProfile({ name: clean, monthlyIncome: income });
+      S.updateUser({ ...S.user, name: clean });
+      ui.back('profile'); ui.showToast('Details saved');
+    } catch (x) { setErr({ form: (x as Error).message }); } finally { setBusy(false); }
   };
   return (
     <Screen>
       <TopBar title="Personal details" fallback="profile" />
       <form onSubmit={submit} noValidate className="flex flex-col gap-4">
-        <Field label="Full name" autoComplete="name" value={f.name} error={err.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
-        <Field label="Email" type="email" autoComplete="email" value={f.email} error={err.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
-        <Field label="Phone number" prefix="+234" inputMode="tel" maxLength={11} value={f.phone} error={err.phone} onChange={(e) => setF({ ...f, phone: e.target.value.replace(/\D/g, '') })} />
-        <p className="text-xs text-muted">Saved on this device. To change the email you log in with, ask the team.</p>
-        <Button type="submit">Save changes</Button>
+        <Field label="Full name" autoComplete="name" value={name} error={err.name} disabled={!loaded} onChange={(e) => setName(e.target.value)} />
+        <Field label="Email" type="email" value={S.user?.email ?? ''} disabled readOnly className="opacity-70" />
+        <Field label="Phone number" prefix={phone.country.dialCode} value={phone.digits} disabled readOnly className="opacity-70" />
+        <p className="-mt-2 text-xs text-muted">Email and phone number can't be changed here, because changing them needs a new verification.</p>
+        <Field label="Monthly income" hint="optional" prefix="₦" inputMode="decimal" placeholder="e.g. 150000" value={monthly} error={err.monthly} disabled={!loaded}
+          onChange={(e) => setMonthly(cleanAmount(e.target.value))} />
+        <p className="-mt-2 text-xs text-muted">Used to compare your saving with people like you.</p>
+        {err.form && <p role="alert" className="text-[13px] font-semibold text-danger">{err.form}</p>}
+        <Button type="submit" loading={busy} disabled={!loaded}>Save changes</Button>
       </form>
     </Screen>
   );
