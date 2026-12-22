@@ -11,6 +11,9 @@
    so switching data-theme on <html> restyles the whole app.
 ------------------------------------------------------------------- */
 @custom-variant dark (&:where([data-theme=midnight], [data-theme=midnight] *));
+/* Screen sizes: phones fill the screen; tablets show the app as a phone-shaped card; desktops get a side menu and a wider column. */
+@custom-variant framed (@media (min-width: 640px) and (max-width: 1023px) and (min-height: 640px));
+@custom-variant desk (@media (min-width: 1024px));
 
 :root, [data-theme=clean] {
   --bg: #D0F4E0;            /* brand: pale mint background */

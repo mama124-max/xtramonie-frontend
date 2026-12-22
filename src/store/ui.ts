@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import type { Income } from './types';
 
 export type ScreenName =
-  | 'welcome' | 'signup' | 'verify' | 'login' | 'pin' | 'prefs' | 'processing'
+  | 'welcome' | 'signup' | 'verify' | 'login' | 'forgot' | 'reset' | 'pin' | 'prefs' | 'processing'
   | 'home' | 'pockets' | 'insights' | 'profile'
   | 'pocket' | 'goalNew' | 'smart' | 'save' | 'withdraw' | 'income' | 'spend'
   | 'receipt' | 'activity' | 'rewards' | 'notes' | 'editProfile';

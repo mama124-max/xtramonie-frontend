@@ -5,6 +5,7 @@ import { Delete, Fingerprint, Lock } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { IconButton, LinkButton } from '../components/ui/Button';
 import { Button } from '../components/ui/Button';
+import { Logo } from '../components/Logo';
 import { Screen, Steps } from '../components/ui/Layout';
 import { firstName, initials } from '../lib/format';
 import { useApp } from '../store/app';
@@ -120,7 +121,8 @@ export function Pin() {
         {(mode === 'new' || mode === 'confirm') && <Steps n={3} />}
       </div>
       <div className="flex flex-col items-center gap-3 pt-2 text-center">
-        <span className="grid size-[72px] place-items-center rounded-full bg-ink font-display text-2xl font-extrabold text-bg dark:bg-primary dark:text-on-primary">
+        {mode === 'login' && <Logo className="h-[clamp(52px,9dvh,80px)] rounded-2xl" />}
+        <span className="grid size-[clamp(52px,9dvh,72px)] place-items-center rounded-full bg-ink font-display text-2xl font-extrabold text-bg dark:bg-primary dark:text-on-primary">
           {mode === 'login' && app.user ? initials(app.user.name) : <Lock size={28} />}
         </span>
         <h1 className="font-display text-[26px] font-extrabold tracking-tight">{mode === 'login' && app.user ? `${title}, ${firstName(app.user.name)}` : title}</h1>
@@ -139,7 +141,7 @@ export function Pin() {
           </button>
         ) : <span key={i} />) : (
           <button key={i} onClick={() => press(k)} aria-label={k === 'del' ? 'Delete' : k}
-            className={clsx('grid h-16 place-items-center rounded-2xl font-display text-2xl font-bold transition active:scale-95', k === 'del' ? 'text-muted' : 'bg-surface active:bg-accent active:text-on-accent dark:active:bg-primary dark:active:text-on-primary')}>
+            className={clsx('grid h-[clamp(42px,7.6dvh,64px)] place-items-center rounded-2xl font-display text-2xl font-bold transition active:scale-95', k === 'del' ? 'text-muted' : 'bg-surface active:bg-accent active:text-on-accent dark:active:bg-primary dark:active:text-on-primary')}>
             {k === 'del' ? <Delete size={24} /> : k}
           </button>
         ))}
