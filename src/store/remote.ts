@@ -196,24 +196,75 @@ export async function deletePocket(id: string) {
 }
 
 /* ---------- Money (PRD Flows 3 and 5) ---------- */
+export type DepositPayment =
+  | { method: 'bank_transfer'; bankName: string; accountNumber: string; accountName: string }
+  | { method: 'card'; cardholderName: string; cardNumber: string; expiry: string; cvv: string }
+  | { method: 'wallet'; walletProvider: string; phone: string };
+
+export interface DepositReviewPayment {
+  method: 'bank_transfer' | 'card' | 'wallet';
+  bankName?: string;
+  accountNumber?: string;
+  accountName?: string;
+  cardholderName?: string;
+  brand?: string;
+  last4?: string;
+  expiry?: string;
+  walletProvider?: string;
+  phone?: string;
+  label?: string;
+}
+
+export interface DepositReview {
+  amount: number;
+  pocket: { _id: string; name: string };
+  payment: DepositReviewPayment;
+}
+
+/** Review a contribution without moving money. */
+export async function reviewDeposit(pocketId: string, amount: number, payment: DepositPayment): Promise<DepositReview> {
+  const r = await api<{ amount: number; pocket: DepositReview['pocket']; payment: DepositReviewPayment }>(`/pockets/${pocketId}/deposit-review`, {
+    method: 'POST',
+    body: { amount: toKobo(amount), payment },
+  });
+  return { ...r, amount: fromKobo(r.amount) };
+}
+
 /** Save money into a pocket. `key` must be the same if the person retries, so they are never charged twice. */
-export async function deposit(pocketId: string, amount: number, source: Source, key = newKey()) {
+export async function deposit(pocketId: string, amount: number, payment: DepositPayment, key = newKey()) {
   const r = await api<{ transaction: STx }>(`/pockets/${pocketId}/contributions`, {
-    method: 'POST', key, body: { amount: toKobo(amount), fundingMethod: SOURCE_TO_SERVER[source] },
+    method: 'POST', key, body: { amount: toKobo(amount), payment },
   });
   await sync(true);
   return r.transaction._id;
 }
 
-export interface Preview { amount: number; fee: number; net: number; locked: boolean; rules: string[] }
+export interface Preview {
+  amount: number;
+  fee: number;
+  net: number;
+  earlyWithdrawal: boolean;
+  feePct?: number;
+  locked: boolean;
+  lockedUntil?: string | null;
+  rules: string[];
+  bank?: WithdrawalBank;
+}
 export interface WithdrawalBank { bankName: string; accountNumber: string; accountName: string }
 /** Ask the server for the fee and rules before the person confirms a withdrawal. */
 export async function reviewWithdrawal(pocketId: string, amount: number, bank: WithdrawalBank): Promise<Preview> {
-  const r = await api<{ amount: number; fee: number; net: number; locked: boolean; rules: string[] }>(`/pockets/${pocketId}/withdrawal-review`, {
+  const r = await api<{
+    amount: number; fee: number; net: number; earlyWithdrawal: boolean; feePct?: number;
+    locked: boolean; lockedUntil?: string | null; rules: string[]; bank: WithdrawalBank;
+  }>(`/pockets/${pocketId}/withdrawal-review`, {
     method: 'POST',
     body: { amount: toKobo(amount), bank },
   });
-  return { amount: fromKobo(r.amount), fee: fromKobo(r.fee), net: fromKobo(r.net), locked: r.locked, rules: r.rules };
+  return {
+    amount: fromKobo(r.amount), fee: fromKobo(r.fee), net: fromKobo(r.net),
+    earlyWithdrawal: r.earlyWithdrawal, feePct: r.feePct, locked: r.locked,
+    lockedUntil: r.lockedUntil, rules: r.rules, bank: r.bank,
+  };
 }
 
 export async function withdraw(pocketId: string, amount: number, pin: string, bank: WithdrawalBank, key = newKey()) {
@@ -267,20 +318,17 @@ export async function logIncome(amount: number, type: string) {
     if (p.rule?.type !== 'percent' || !p.rule.active) continue;
     const share = Math.floor((amount * p.rule.percent) / 100);
     if (share < 1000) { out.push(`${naira(share)} for ${p.name} is below the ₦1,000 minimum, so it was skipped`); continue; }
-    await deposit(p.id, share, p.rule.source);
-    out.push(`${naira(share)} → ${p.name}`);
+    out.push(`Automatic saving for ${p.name} needs payment details. Make a deposit manually to continue.`);
   }
   return out;
 }
 
 /** When enough spare change has built up, deposit it into the round-up pocket. */
-export async function depositRoundup(amount: number) {
+export async function depositRoundup(_amount: number) {
   const S = useApp.getState();
   const pid = S.prefs.roundup.pocket ?? S.pockets.find((p) => p.cat === 'flex')?.id;
   if (!pid) return '';
-  const id = await deposit(pid, amount, 'card');
-  useApp.getState().roundupDone(amount, id);
-  return S.pockets.find((p) => p.id === pid)?.name ?? '';
+  throw new Error('Round-up deposits need payment details. Make a deposit manually to continue.');
 }
 
 /* ---------- Notifications ---------- */
