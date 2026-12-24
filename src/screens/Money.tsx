@@ -12,9 +12,9 @@ import { FIRST_MIN, MAX, MIN, SOURCES, SPEND } from '../lib/constants';
 import { naira, readNum } from '../lib/format';
 import { isDeposit, pct, rulesText, suggest } from '../lib/savings';
 import { newKey } from '../lib/api';
-import { deposit, depositRoundup, logIncome, reviewWithdrawal, sync, withdraw, type Preview, type WithdrawalBank } from '../store/remote';
+import { deposit, depositRoundup, logIncome, reviewDeposit, reviewWithdrawal, sync, withdraw, type DepositPayment, type Preview, type WithdrawalBank } from '../store/remote';
 import { useApp } from '../store/app';
-import { useUi, type ScreenName } from '../store/ui';
+import { useUi } from '../store/ui';
 import type { Source, SpendCat, TxKind } from '../store/types';
 
 const quick = (list: number[], set: (v: string) => void, sug = 0) => (
@@ -23,64 +23,136 @@ const quick = (list: number[], set: (v: string) => void, sug = 0) => (
   </div>
 );
 
-/**
- * Approve with the PIN, show "processing" while the server works, then show the receipt.
- * If the server says no, go back to the form (from) and show why.
- */
-function useApprove(from: ScreenName) {
-  const ui = useUi();
-  return (why: string, label: string, fn: (pin: string) => Promise<{ id: string; msg: string; sub: string }>) =>
-    ui.auth(async (pin) => {
-      ui.go('processing', { label });
-      try {
-        const r = await fn(pin);
-        ui.reset('home'); ui.go('receipt', { id: r.id, fresh: true, msg: r.msg, sub: r.sub });
-      } catch (x) {
-        if (useUi.getState().route.name !== 'login') ui.backTo(from); // (a logged-out person stays on Log in)
-        ui.showToast((x as Error).message);
-      }
-    }, why);
+function validCardNumber(value: string) {
+  const digits = value.replace(/\s/g, '');
+  if (!/^\d{13,19}$/.test(digits)) return false;
+  let sum = 0, double = false;
+  for (let i = digits.length - 1; i >= 0; i--) {
+    let digit = Number(digits[i]);
+    if (double) { digit *= 2; if (digit > 9) digit -= 9; }
+    sum += digit;
+    double = !double;
+  }
+  return sum % 10 === 0;
+}
+
+function validExpiry(value: string) {
+  const match = /^(0[1-9]|1[0-2])\/(\d{2})$/.exec(value);
+  if (!match) return false;
+  const endOfMonth = new Date(2000 + Number(match[2]), Number(match[1]), 0, 23, 59, 59);
+  return endOfMonth >= new Date();
 }
 
 export function Save() {
-  const S = useApp(), ui = useUi(), approve = useApprove('save'), now = S.now();
+  const S = useApp(), ui = useUi(), now = S.now();
   const first = S.pockets.find((p) => p.cat !== 'flex') ?? S.pockets[0];
   const [pid, setPid] = useState(String(ui.route.params.pocket ?? first?.id));
   const [amt, setAmt] = useState(String(ui.route.params.amt ?? '')), [src, setSrc] = useState<Source>('bank'), [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false), [key, setKey] = useState(() => newKey());
+  const [bankName, setBankName] = useState(''), [bankAccountNumber, setBankAccountNumber] = useState(''), [bankAccountName, setBankAccountName] = useState('');
+  const [cardholderName, setCardholderName] = useState(''), [cardNumber, setCardNumber] = useState(''), [expiry, setExpiry] = useState(''), [cvv, setCvv] = useState('');
+  const [walletProvider, setWalletProvider] = useState(''), [walletPhone, setWalletPhone] = useState('');
+  const [confirming, setConfirming] = useState(false);
   const p = S.pockets.find((x) => x.id === pid) ?? first;
   if (!p) return null;
   const sug = p.target ? suggest(p.target, p.saved, p.date, p.freq, now) : 0;
   const list = [2000, 5000, 10000]; if (sug && !list.includes(sug)) list.unshift(sug);
   const min = S.firstDone ? MIN : FIRST_MIN;
-  const submit = (e: FormEvent) => {
+  const updateKey = () => setKey(newKey());
+  const changeAmount = (value: string) => { setAmt(value); setErr(''); updateKey(); };
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
     const v = readNum(amt);
-    const E = !(v > 0) ? 'Enter an amount' : v < min ? 'The minimum is ' + naira(min) : v > MAX ? `The most at once is ${naira(MAX)}` : '';
-    setErr(E); if (E) return;
+    let payment: DepositPayment;
+    let E = !(v > 0) ? 'Enter an amount' : v < min ? 'The minimum is ' + naira(min) : v > MAX ? `The most at once is ${naira(MAX)}` : '';
+    if (src === 'bank') {
+      payment = { method: 'bank_transfer', bankName: bankName.trim(), accountNumber: bankAccountNumber, accountName: bankAccountName.trim() };
+      if (!E && !payment.bankName) E = 'Enter your bank name';
+      else if (!E && !/^\d{10}$/.test(payment.accountNumber)) E = 'Enter a valid 10-digit account number';
+      else if (!E && !/^[\p{L} .'-]+$/u.test(payment.accountName)) E = 'Enter a valid account name';
+    } else if (src === 'card') {
+      payment = { method: 'card', cardholderName: cardholderName.trim(), cardNumber, expiry, cvv };
+      if (!E && !payment.cardholderName) E = 'Enter the cardholder name';
+      else if (!E && !validCardNumber(payment.cardNumber)) E = 'Enter a valid card number';
+      else if (!E && !validExpiry(payment.expiry)) E = 'Enter a valid future expiry date (MM/YY)';
+      else if (!E && !/^\d{3,4}$/.test(payment.cvv)) E = 'Enter a 3 or 4-digit CVV';
+    } else {
+      payment = { method: 'wallet', walletProvider: walletProvider.trim(), phone: walletPhone.trim() };
+      if (!E && !payment.walletProvider) E = 'Choose a wallet provider';
+      else if (!E && !/^(?:0\d{10}|\+234\d{10})$/.test(payment.phone)) E = 'Enter the 11-digit wallet phone number';
+    }
+    setErr(E);
+    if (E || busy || confirming) return;
     const after = p.target ? Math.min(100, Math.floor(((p.saved + v) / p.target) * 100)) : null;
-    const key = newKey(); // one key for this deposit, even if it is retried
-    ui.openSheet(
-      <>
-        <h2 className="font-display text-xl font-extrabold">Review deposit</h2>
-        <Rows rows={[['Pocket', p.name], ['Amount', naira(v)], ['Pay with', SOURCES[src].label], ['Fee', 'Free'], ...(after !== null ? [['Progress', `${pct(p)}% → ${after}%`] as [string, string]] : [])]} />
-        <div className="flex items-baseline justify-between"><b className="font-display">Total</b><span className="num text-3xl">{naira(v)}</span></div>
-        <Button icon={<Lock size={18} />} onClick={() => approve(`Approve your ${naira(v)} deposit.`, 'Verifying payment…', async () => { const id = await deposit(p.id, v, src, key); return { id, msg: 'Payment verified', sub: `${naira(v)} added to ${p.name}` }; })}>Confirm with PIN</Button>
-        <Button variant="secondary" onClick={ui.closeSheet}>Edit</Button>
-      </>,
-    );
+    const actionKey = key;
+    setBusy(true);
+    try {
+      const review = await reviewDeposit(p.id, v, payment);
+      const paymentRows: [string, string][] = review.payment.method === 'bank_transfer'
+        ? [['Bank', review.payment.bankName ?? ''], ['Account number', review.payment.accountNumber ?? ''], ['Account name', review.payment.accountName ?? '']]
+        : review.payment.method === 'card'
+          ? [['Payment', review.payment.label ?? `${review.payment.brand ?? 'Card'} ending ${review.payment.last4 ?? ''}`], ...(review.payment.expiry ? [['Expiry', review.payment.expiry] as [string, string]] : [])]
+          : [['Payment', review.payment.label ?? review.payment.walletProvider ?? 'Wallet'], ['Phone', review.payment.phone ?? '']];
+      ui.openSheet(
+        <>
+          <h2 className="font-display text-xl font-extrabold">Confirm deposit</h2>
+          <Rows rows={[
+            ['Pocket', review.pocket.name],
+            ['Amount', naira(review.amount)],
+            ...paymentRows,
+            ...(after !== null ? [['Progress', `${pct(p)}% → ${after}%`] as [string, string]] : []),
+          ]} />
+          <div className="flex items-baseline justify-between"><b className="font-display">Total</b><span className="num text-3xl">{naira(review.amount)}</span></div>
+          <Button icon={<Check size={18} />} loading={confirming} onClick={async () => {
+            if (confirming) return;
+            setConfirming(true);
+            try {
+              const id = await deposit(p.id, review.amount, payment, actionKey);
+              setCardholderName(''); setCardNumber(''); setExpiry(''); setCvv('');
+              setWalletPhone('');
+              ui.reset('home');
+              ui.go('receipt', { id, fresh: true, msg: 'Payment verified', sub: `${naira(review.amount)} added to ${review.pocket.name}` });
+            } catch (x) {
+              setConfirming(false);
+              ui.showToast((x as Error).message);
+            }
+          }}>Confirm and save</Button>
+          <Button variant="secondary" disabled={confirming} onClick={ui.closeSheet}>Edit details</Button>
+        </>,
+      );
+    } catch (x) { setErr((x as Error).message); }
+    finally { setBusy(false); }
   };
   return (
     <Screen>
       <TopBar title="Save money" />
       <span className="font-display text-sm font-bold">Into which pocket?</span>
-      <div className="no-scrollbar -mx-5 -mt-3 flex gap-2 overflow-x-auto px-5">{S.pockets.map((x) => <Chip key={x.id} on={x.id === p.id} onClick={() => setPid(x.id)}>{x.name}{x.target ? ` · ${pct(x)}%` : ''}</Chip>)}</div>
+      <div className="no-scrollbar -mx-5 -mt-3 flex gap-2 overflow-x-auto px-5">{S.pockets.map((x) => <Chip key={x.id} on={x.id === p.id} onClick={() => { setPid(x.id); updateKey(); }}>{x.name}{x.target ? ` · ${pct(x)}%` : ''}</Chip>)}</div>
       <form onSubmit={submit} noValidate className="flex flex-col gap-4">
-        <AmountInput value={amt} onChange={(v) => { setAmt(v); setErr(''); }} error={err} />
+        <AmountInput value={amt} onChange={changeAmount} error={err} />
         <p className="-mt-3 text-center text-xs text-muted">{`Minimum ${naira(min)}`}</p>
-        {quick(list, setAmt, sug)}
+        {quick(list, changeAmount, sug)}
         <span className="font-display text-sm font-bold">Pay with</span>
-        <div role="radiogroup" className="-mt-2 flex flex-col gap-2">{(Object.keys(SOURCES) as Source[]).map((k) => <OptionCard key={k} on={src === k} icon={SOURCES[k].icon} title={SOURCES[k].label} sub={SOURCES[k].sub} onClick={() => setSrc(k)} />)}</div>
-        <Button type="submit">Review deposit</Button>
+        <div role="radiogroup" className="-mt-2 flex flex-col gap-2">{(Object.keys(SOURCES) as Source[]).map((k) => <OptionCard key={k} on={src === k} icon={SOURCES[k].icon} title={SOURCES[k].label} sub={SOURCES[k].sub} onClick={() => { setSrc(k); setErr(''); updateKey(); }} />)}</div>
+        {src === 'bank' && <>
+          <Field label="Bank name" autoComplete="off" placeholder="e.g. Access Bank" value={bankName} onChange={(e) => { setBankName(e.target.value); setErr(''); updateKey(); }} />
+          <Field label="Account number" inputMode="numeric" autoComplete="off" maxLength={10} placeholder="10-digit account number" value={bankAccountNumber} onChange={(e) => { setBankAccountNumber(e.target.value.replace(/\D/g, '').slice(0, 10)); setErr(''); updateKey(); }} />
+          <Field label="Account name" autoComplete="name" placeholder="Name on the account" value={bankAccountName} onChange={(e) => { setBankAccountName(e.target.value); setErr(''); updateKey(); }} />
+        </>}
+        {src === 'card' && <>
+          <Field label="Cardholder name" autoComplete="cc-name" placeholder="Name on the card" value={cardholderName} onChange={(e) => { setCardholderName(e.target.value); setErr(''); updateKey(); }} />
+          <Field label="Card number" inputMode="numeric" autoComplete="cc-number" maxLength={23} placeholder="13 to 19 digits" value={cardNumber} onChange={(e) => { setCardNumber(e.target.value.replace(/[^\d ]/g, '')); setErr(''); updateKey(); }} />
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Expiry (MM/YY)" autoComplete="cc-exp" placeholder="MM/YY" maxLength={5} value={expiry} onChange={(e) => { setExpiry(e.target.value); setErr(''); updateKey(); }} />
+            <Field label="CVV" inputMode="numeric" autoComplete="cc-csc" maxLength={4} value={cvv} onChange={(e) => { setCvv(e.target.value.replace(/\D/g, '').slice(0, 4)); setErr(''); updateKey(); }} />
+          </div>
+        </>}
+        {src === 'wallet' && <>
+          <Field label="Wallet provider" autoComplete="off" placeholder="e.g. OPay" value={walletProvider} onChange={(e) => { setWalletProvider(e.target.value); setErr(''); updateKey(); }} />
+          <Field label="Wallet phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="08012345678 or +2348012345678" value={walletPhone} onChange={(e) => { setWalletPhone(e.target.value); setErr(''); updateKey(); }} />
+        </>}
+        {err && <p role="alert" className="text-[13px] font-semibold text-danger">{err}</p>}
+        <Button type="submit" loading={busy}>Review deposit</Button>
       </form>
     </Screen>
   );
@@ -97,6 +169,7 @@ export function Withdraw() {
   const p = S.pockets.find((x) => x.id === pid) ?? withMoney[0];
   if (!p) return <Screen><TopBar title="Withdraw" /><Empty>Nothing to withdraw yet. Save first!</Empty></Screen>;
   const bank: WithdrawalBank = { bankName: bankName.trim(), accountNumber, accountName: accountName.trim() };
+  const acceptedBank = preview?.bank ?? bank;
   const amountError = err === 'Enter an amount' || err.startsWith('This pocket only has');
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -119,20 +192,20 @@ export function Withdraw() {
   };
   const confirm = () => {
     if (!preview || preview.locked === true) return;
-    const amount = readNum(amt);
-    const last4 = accountNumber.slice(-4);
+    const amount = preview.amount;
+    const last4 = acceptedBank.accountNumber.slice(-4);
     ui.auth(async (pin) => {
       ui.go('processing', { label: 'Processing withdrawal…' });
       try {
-        const id = await withdraw(p.id, amount, pin, bank, key);
-        bank.accountNumber = '';
+        const id = await withdraw(p.id, amount, pin, acceptedBank, key);
         setAccountNumber('');
         setAccountName('');
         setBankName('');
+        setPreview(null);
         void sync(true).catch((x: Error) => ui.showToast(`Withdrawal sent, but your activity could not refresh: ${x.message}`));
         ui.reset('home');
         ui.go('receipt', {
-          id, fresh: true, msg: `Withdrawal sent to account ending in ${last4}`,
+          id, fresh: true, msg: `Your withdrawal was sent to ${acceptedBank.bankName} account ending ${last4}.`,
           sub: `${naira(preview.net)} sent from ${p.name}`,
         });
       } catch (x) {
@@ -171,15 +244,31 @@ export function Withdraw() {
           <Card>
             <Rows rows={[
               ['Pocket', p.name],
-              ['Amount', naira(preview.amount)],
-              ['Fee', preview.fee ? naira(preview.fee) : 'Free'],
+              ['Amount withdrawn', naira(preview.amount)],
+            ]} />
+            {preview.fee !== 0 && (
+              <div className="flex justify-between gap-4 rounded-lg bg-warn-soft px-3 py-2 text-sm text-warn">
+                <span>Early withdrawal fee ({preview.feePct ?? 2.5}%)</span>
+                <span className="text-right font-semibold [overflow-wrap:anywhere]">{naira(preview.fee)}</span>
+              </div>
+            )}
+            <Rows rows={[
               ['You receive', naira(preview.net)],
-              ['Bank', bank.bankName],
-              ['Account number', accountNumber],
-              ['Account name', bank.accountName],
-              ['Withdrawal rules', preview.rules.join(' · ') || 'No additional rules'],
+              ['Bank', acceptedBank.bankName],
+              ['Account number', acceptedBank.accountNumber],
+              ['Account name', acceptedBank.accountName],
             ]} />
           </Card>
+          <Button variant="secondary" icon={<Copy size={18} />} onClick={async () => {
+            try { await navigator.clipboard.writeText(acceptedBank.accountNumber); ui.showToast('Account number copied'); }
+            catch { ui.showToast('Copy is blocked here.'); }
+          }}>Copy account number</Button>
+          {(preview.earlyWithdrawal || preview.fee > 0) && (
+            <Hint tone="warn">
+              <b>Withdrawal rules:</b> {preview.rules.join(' · ') || 'No additional rules'}{' '}
+              Wait until your goal date to avoid this fee.
+            </Hint>
+          )}
           <Button icon={<Lock size={18} />} disabled={preview.locked === true} onClick={confirm}>Confirm and enter PIN</Button>
           <Button variant="secondary" onClick={() => { setStep('form'); setPreview(null); }}>Edit details</Button>
         </>
