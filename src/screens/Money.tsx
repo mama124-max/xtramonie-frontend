@@ -4,15 +4,15 @@ import { motion } from 'motion/react';
 import { Check, Copy, Lock, LockOpen, Repeat, Search, X, Zap } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Button } from '../components/ui/Button';
-import { AmountInput } from '../components/ui/Field';
+import { AmountInput, Field } from '../components/ui/Field';
 import { Chip, OptionCard } from '../components/ui/Choice';
-import { Card, Empty, Hint, Rows, Screen, TopBar } from '../components/ui/Layout';
+import { Card, Empty, Hint, Rows, Screen, Steps, TopBar } from '../components/ui/Layout';
 import { TxList } from '../components/TxList';
 import { FIRST_MIN, MAX, MIN, SOURCES, SPEND } from '../lib/constants';
 import { naira, readNum } from '../lib/format';
 import { isDeposit, pct, rulesText, suggest } from '../lib/savings';
 import { newKey } from '../lib/api';
-import { deposit, depositRoundup, logIncome, previewWithdrawal, withdraw, type Preview } from '../store/remote';
+import { deposit, depositRoundup, logIncome, reviewWithdrawal, sync, withdraw, type Preview, type WithdrawalBank } from '../store/remote';
 import { useApp } from '../store/app';
 import { useUi, type ScreenName } from '../store/ui';
 import type { Source, SpendCat, TxKind } from '../store/types';
@@ -87,49 +87,103 @@ export function Save() {
 }
 
 export function Withdraw() {
-  const S = useApp(), ui = useUi(), approve = useApprove('withdraw'), now = S.now();
+  const S = useApp(), ui = useUi(), now = S.now();
   const withMoney = S.pockets.filter((p) => p.saved > 0).sort((a, b) => b.saved - a.saved);
   const [pid, setPid] = useState(String(ui.route.params.pocket ?? withMoney[0]?.id ?? ''));
   const [amt, setAmt] = useState(''), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
+  const [bankName, setBankName] = useState(''), [accountNumber, setAccountNumber] = useState(''), [accountName, setAccountName] = useState('');
+  const [step, setStep] = useState<'form' | 'confirm'>('form'), [preview, setPreview] = useState<Preview | null>(null);
+  const [key, setKey] = useState(() => newKey());
   const p = S.pockets.find((x) => x.id === pid) ?? withMoney[0];
   if (!p) return <Screen><TopBar title="Withdraw" /><Empty>Nothing to withdraw yet. Save first!</Empty></Screen>;
-  const review = (v: number, pv: Preview) => {
-    const key = newKey(); // one key for this withdrawal, even if it is retried
-    ui.openSheet(
-      <>
-        <h2 className="font-display text-xl font-extrabold">Review withdrawal</h2>
-        <Hint tone={pv.locked ? 'warn' : 'pos'} icon={pv.locked ? <Lock size={18} /> : <LockOpen size={18} />}>{pv.rules.join(' · ')}</Hint>
-        <Rows rows={[['From', p.name], ['Amount', naira(v)], ['Fee', pv.fee ? naira(pv.fee) : 'Free'], ['To', 'Your bank account'], ['Left in pocket', naira(p.saved - v)]]} />
-        <div className="flex items-baseline justify-between"><b className="font-display">You receive</b><span className="num text-3xl">{naira(pv.net)}</span></div>
-        <Button icon={<Lock size={18} />} disabled={pv.locked} onClick={() => approve(`Approve your ${naira(v)} withdrawal.`, 'Processing withdrawal…', async (pin) => { const id = await withdraw(p.id, v, pin, key); return { id, msg: 'Withdrawal sent', sub: `${naira(pv.net)} to your bank account` }; })}>Confirm with PIN</Button>
-        <Button variant="secondary" onClick={ui.closeSheet}>Cancel</Button>
-      </>,
-    );
-  };
+  const bank: WithdrawalBank = { bankName: bankName.trim(), accountNumber, accountName: accountName.trim() };
+  const amountError = err === 'Enter an amount' || err.startsWith('This pocket only has');
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (busy) return;
     const v = readNum(amt);
-    const E = !(v > 0) ? 'Enter an amount' : v > p.saved ? `This pocket only has ${naira(p.saved)}` : '';
+    const E = !(v > 0) ? 'Enter an amount'
+      : v > p.saved ? `This pocket only has ${naira(p.saved)}`
+      : !bank.bankName ? 'Enter your bank name'
+      : !/^\d{10}$/.test(accountNumber) ? 'Enter a valid 10-digit account number'
+      : !bank.accountName ? 'Enter the account name' : '';
     setErr(E); if (E) return;
     setBusy(true);
-    try { review(v, await previewWithdrawal(p.id, v)); } // the server works out the fee and rules
+    try {
+      setPreview(await reviewWithdrawal(p.id, v, bank));
+      setKey(newKey());
+      setStep('confirm');
+    }
     catch (x) { setErr((x as Error).message); }
     finally { setBusy(false); }
   };
+  const confirm = () => {
+    if (!preview || preview.locked === true) return;
+    const amount = readNum(amt);
+    const last4 = accountNumber.slice(-4);
+    ui.auth(async (pin) => {
+      ui.go('processing', { label: 'Processing withdrawal…' });
+      try {
+        const id = await withdraw(p.id, amount, pin, bank, key);
+        bank.accountNumber = '';
+        setAccountNumber('');
+        setAccountName('');
+        setBankName('');
+        void sync(true).catch((x: Error) => ui.showToast(`Withdrawal sent, but your activity could not refresh: ${x.message}`));
+        ui.reset('home');
+        ui.go('receipt', {
+          id, fresh: true, msg: `Withdrawal sent to account ending in ${last4}`,
+          sub: `${naira(preview.net)} sent from ${p.name}`,
+        });
+      } catch (x) {
+        if (useUi.getState().route.name !== 'login') ui.backTo('withdraw');
+        ui.showToast((x as Error).message);
+      }
+    }, `Approve your ${naira(amount)} withdrawal.`);
+  };
   return (
     <Screen>
-      <TopBar title="Withdraw" />
-      <span className="font-display text-sm font-bold">From which pocket?</span>
-      <div className="no-scrollbar -mx-5 -mt-3 flex gap-2 overflow-x-auto px-5">{withMoney.map((x) => <Chip key={x.id} on={x.id === p.id} onClick={() => { setPid(x.id); setAmt(''); }}>{x.name} · {naira(x.saved)}</Chip>)}</div>
-      <Hint tone="warn" icon={p.lock === 'locked' ? <Lock size={18} /> : <LockOpen size={18} />}><b>Read before you withdraw.</b> {rulesText(p, now)}</Hint>
-      <form onSubmit={submit} noValidate className="flex flex-col gap-4">
-        <AmountInput value={amt} onChange={(v) => { setAmt(v); setErr(''); }} error={err} />
-        <p className="-mt-3 text-center text-xs text-muted">Available in {p.name}: {naira(p.saved)}</p>
-        <div className="flex justify-center gap-2"><Chip onClick={() => setAmt(String(Math.floor(p.saved / 2)))}>Half · {naira(Math.floor(p.saved / 2))}</Chip><Chip onClick={() => setAmt(String(p.saved))}>All · {naira(p.saved)}</Chip></div>
-        <Card><Rows rows={[['To', 'Your bank account'], ['Arrives', 'Instantly']]} /></Card>
-        <Button type="submit" loading={busy}>Review withdrawal</Button>
-      </form>
+      <TopBar title={step === 'form' ? 'Withdraw' : 'Confirm withdrawal'} />
+      {step === 'form' ? (
+        <>
+          <Steps n={1} />
+          <span className="font-display text-sm font-bold">From which pocket?</span>
+          <div className="no-scrollbar -mx-5 -mt-3 flex gap-2 overflow-x-auto px-5">{withMoney.map((x) => <Chip key={x.id} on={x.id === p.id} onClick={() => { setPid(x.id); setAmt(''); }}>{x.name} · {naira(x.saved)}</Chip>)}</div>
+          <Hint tone="warn" icon={p.lock === 'locked' ? <Lock size={18} /> : <LockOpen size={18} />}><b>Read before you withdraw.</b> {rulesText(p, now)}</Hint>
+          <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+            <AmountInput value={amt} onChange={(v) => { setAmt(v); setErr(''); }} error={amountError ? err : undefined} />
+            <p className="-mt-3 text-center text-xs text-muted">Available in {p.name}: {naira(p.saved)}</p>
+            <div className="flex justify-center gap-2"><Chip onClick={() => setAmt(String(Math.floor(p.saved / 2)))}>Half · {naira(Math.floor(p.saved / 2))}</Chip><Chip onClick={() => setAmt(String(p.saved))}>All · {naira(p.saved)}</Chip></div>
+            <Field label="Bank name" autoComplete="off" placeholder="e.g. Access Bank" value={bankName} error={err === 'Enter your bank name' ? err : undefined} onChange={(e) => { setBankName(e.target.value); setErr(''); }} />
+            <Field label="Account number" type="text" inputMode="numeric" autoComplete="off" maxLength={10} placeholder="10-digit account number" value={accountNumber}
+              error={err === 'Enter a valid 10-digit account number' ? err : undefined}
+              onChange={(e) => { setAccountNumber(e.target.value.replace(/\D/g, '').slice(0, 10)); setErr(''); }} />
+            <Field label="Account name" autoComplete="off" placeholder="Name on the account" value={accountName} error={err === 'Enter the account name' ? err : undefined} onChange={(e) => { setAccountName(e.target.value); setErr(''); }} />
+            {err && !amountError && !['Enter your bank name', 'Enter a valid 10-digit account number', 'Enter the account name'].includes(err) && <p role="alert" className="text-[13px] font-semibold text-danger">{err}</p>}
+            <Card><Rows rows={[['Arrives', 'Instantly']]} /></Card>
+            <Button type="submit" loading={busy}>Review withdrawal</Button>
+          </form>
+        </>
+      ) : preview ? (
+        <>
+          <Steps n={3} />
+          <Hint tone="warn" icon={<Lock size={18} />}>Check these details carefully. Transfers sent to the wrong account may not be recoverable.</Hint>
+          <Card>
+            <Rows rows={[
+              ['Pocket', p.name],
+              ['Amount', naira(preview.amount)],
+              ['Fee', preview.fee ? naira(preview.fee) : 'Free'],
+              ['You receive', naira(preview.net)],
+              ['Bank', bank.bankName],
+              ['Account number', accountNumber],
+              ['Account name', bank.accountName],
+              ['Withdrawal rules', preview.rules.join(' · ') || 'No additional rules'],
+            ]} />
+          </Card>
+          <Button icon={<Lock size={18} />} disabled={preview.locked === true} onClick={confirm}>Confirm and enter PIN</Button>
+          <Button variant="secondary" onClick={() => { setStep('form'); setPreview(null); }}>Edit details</Button>
+        </>
+      ) : null}
     </Screen>
   );
 }

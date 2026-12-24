@@ -4,7 +4,6 @@ import { AnimatePresence, motion } from 'motion/react';
 import { ArrowUpRight, Award, ChartColumn, Coins, House, List, Plus, ReceiptText, Star, Target, User, Wallet } from 'lucide-react';
 import { useEffect, useState, type ComponentType } from 'react';
 import { Button } from './components/ui/Button';
-import { Logo } from './components/Logo';
 import { Confetti, Sheet, Toast } from './components/ui/Overlays';
 import { CHALLENGES } from './lib/savings';
 import { setOnUnauthorized, token, wakeServer } from './lib/api';
@@ -76,7 +75,6 @@ function Sidebar() {
   };
   return (
     <aside aria-label="Main" className="hidden w-64 shrink-0 flex-col gap-1.5 overflow-y-auto border-r border-line bg-bg px-4 py-6 desk:flex">
-      <Logo className="mb-5 h-24 w-28 rounded-2xl object-left" />
       {item('home', 'Home', House)}
       {item('pockets', 'Goals', Wallet)}
       {item('insights', 'Insights', ChartColumn)}

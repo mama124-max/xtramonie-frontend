@@ -5,7 +5,6 @@ import { ArrowUpRight, Bell, ChevronRight, Coins, Flame, Plus, ReceiptText, Targ
 import { Button, IconButton } from '../components/ui/Button';
 import { Empty, SectionHead } from '../components/ui/Layout';
 import { ProgressBar, Sparkline } from '../components/ui/Progress';
-import { Logo } from '../components/Logo';
 import { PocketCard } from '../components/PocketCard';
 import { TxRow } from '../components/TxList';
 import { SPEND, FREQ } from '../lib/constants';
@@ -39,7 +38,6 @@ export function Home() {
       <header className="flex items-center justify-between">
         <div className="flex min-w-0 flex-col">
           <span className="text-[13px] text-muted">{greet}, {S.user.name.split(' ')[0]}</span>
-          <Logo className="mt-1 h-12 w-16 rounded-xl" />
         </div>
         <div className="flex gap-2">
           <IconButton label={`Notifications, ${S.unread} new`} badge={S.unread} onClick={() => ui.go('notes')}><Bell size={19} /></IconButton>
