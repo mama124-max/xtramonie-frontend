@@ -40,7 +40,6 @@ const phoneFromServer = (p = '') => {
   const { country, digits } = phoneParts(p);
   return country.dialCode + digits;
 };
-
 function toPocket(p: SPocket, rules: SRule[]): Pocket {
   const cat: PocketCat = p.category in CATS ? (p.category as PocketCat) : 'other';
   const r = rules.find((x) => x.pocket?._id === p._id && x.status === 'active') ?? rules.find((x) => x.pocket?._id === p._id);
@@ -206,19 +205,22 @@ export async function deposit(pocketId: string, amount: number, source: Source, 
   return r.transaction._id;
 }
 
-export interface Preview { fee: number; net: number; locked: boolean; rules: string[] }
+export interface Preview { amount: number; fee: number; net: number; locked: boolean; rules: string[] }
+export interface WithdrawalBank { bankName: string; accountNumber: string; accountName: string }
 /** Ask the server for the fee and rules before the person confirms a withdrawal. */
-export async function previewWithdrawal(pocketId: string, amount: number): Promise<Preview> {
-  const r = await api<{ fee: number; net: number; locked: boolean; rules: string[] }>(`/pockets/${pocketId}/withdrawal-preview?amount=${toKobo(amount)}`);
-  return { fee: fromKobo(r.fee), net: fromKobo(r.net), locked: r.locked, rules: r.rules };
+export async function reviewWithdrawal(pocketId: string, amount: number, bank: WithdrawalBank): Promise<Preview> {
+  const r = await api<{ amount: number; fee: number; net: number; locked: boolean; rules: string[] }>(`/pockets/${pocketId}/withdrawal-review`, {
+    method: 'POST',
+    body: { amount: toKobo(amount), bank },
+  });
+  return { amount: fromKobo(r.amount), fee: fromKobo(r.fee), net: fromKobo(r.net), locked: r.locked, rules: r.rules };
 }
 
-export async function withdraw(pocketId: string, amount: number, pin: string, key = newKey()) {
+export async function withdraw(pocketId: string, amount: number, pin: string, bank: WithdrawalBank, key = newKey()) {
   try {
     const r = await api<{ transaction: STx }>(`/pockets/${pocketId}/withdrawals`, {
-      method: 'POST', key, body: { amount: toKobo(amount), pin }, keepSession: true,
+      method: 'POST', key, body: { amount: toKobo(amount), pin, bank }, keepSession: true,
     });
-    await sync(true);
     return r.transaction._id;
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) throw new ApiError(401, "That PIN doesn't match the one on your account.");
