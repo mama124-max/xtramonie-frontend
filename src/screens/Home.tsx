@@ -1,7 +1,7 @@
 // The dashboard (PRD Epic C). Clean shows the total as big type; Midnight wraps it in a glowing card.
 import { animate, useMotionValue, useTransform, motion } from 'motion/react';
-import { useEffect } from 'react';
-import { ArrowUpRight, Bell, ChevronRight, Coins, Flame, Plus, ReceiptText, Target } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ArrowUpRight, Bell, Check, ChevronRight, Coins, Copy, Flame, Plus, ReceiptText, Target } from 'lucide-react';
 import { Button, IconButton } from '../components/ui/Button';
 import { Empty, SectionHead } from '../components/ui/Layout';
 import { ProgressBar, Sparkline } from '../components/ui/Progress';
@@ -11,6 +11,7 @@ import { SPEND, FREQ } from '../lib/constants';
 import { DAY, initials, naira, weekStart } from '../lib/format';
 import { CHALLENGES, missed, monthIncome, monthSaved, monthSpend, plannedWeek, savedBetween, streak, suggest, total, weekHistory } from '../lib/savings';
 import { useApp } from '../store/app';
+import { getDashboardAccount } from '../store/remote';
 import { useUi } from '../store/ui';
 import type { SpendCat } from '../store/types';
 
@@ -24,6 +25,15 @@ function CountUp({ value }: { value: number }) {
 
 export function Home() {
   const S = useApp(), ui = useUi(), now = S.now();
+  const [account, setAccount] = useState<Awaited<ReturnType<typeof getDashboardAccount>> | null>(null);
+  const [copiedAccount, setCopiedAccount] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void getDashboardAccount()
+      .then((result) => { if (active) setAccount(result); })
+      .catch((error: Error) => { if (active) useUi.getState().showToast(error.message); });
+    return () => { active = false; };
+  }, []);
   if (!S.user) return null;
   const h = new Date(now).getHours();
   const greet = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
@@ -55,6 +65,24 @@ export function Home() {
         <span className="mt-1 self-start rounded-full bg-pos-soft px-2.5 py-1 text-xs font-bold text-pos">+ {naira(thisWeek)} this week</span>
         <Sparkline values={weekHistory(S, now, 8).map((_, i, a) => a.slice(0, i + 1).reduce((s, x) => s + x.saved, 0))} />
       </div>
+
+      {account && <div className="card gap-2.5 p-4">
+        <div className="flex items-center justify-between gap-3">
+          <b className="font-display">Account number</b>
+          <span className={'rounded-full px-2.5 py-1 text-xs font-bold ' + (account.status.toLowerCase() === 'active' ? 'bg-pos-soft text-pos' : 'bg-surface-2 text-muted')}>{account.status}</span>
+        </div>
+        <div className="flex items-center justify-between gap-3">
+          <span className="min-w-0 break-all font-medium">{account.number} - {account.type}</span>
+          <button aria-label={copiedAccount ? 'Copied' : 'Copy account number'} className="grid size-10 shrink-0 place-items-center rounded-full border border-line bg-surface-2" onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(account.number);
+              setCopiedAccount(true);
+              window.setTimeout(() => setCopiedAccount(false), 1600);
+            } catch { ui.showToast('Copy is blocked here.'); }
+          }}>{copiedAccount ? <Check size={18} /> : <Copy size={18} />}</button>
+        </div>
+        {copiedAccount && <span role="status" className="text-xs text-pos">Copied</span>}
+      </div>}
 
       <div className="grid grid-cols-2 gap-2.5">
         <Button icon={<Plus size={20} />} onClick={() => ui.go('save')}>Save</Button>
