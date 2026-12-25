@@ -12,7 +12,7 @@ import { FIRST_MIN, MAX, MIN, SOURCES, SPEND } from '../lib/constants';
 import { naira, readNum } from '../lib/format';
 import { isDeposit, pct, rulesText, suggest } from '../lib/savings';
 import { newKey } from '../lib/api';
-import { deposit, depositRoundup, logIncome, reviewDeposit, reviewWithdrawal, sync, withdraw, type DepositPayment, type Preview, type WithdrawalBank } from '../store/remote';
+import { deposit, depositRoundup, getPhoneNumber, logIncome, reviewDeposit, reviewWithdrawal, sync, withdraw, type DepositPayment, type Preview, type WithdrawalBank } from '../store/remote';
 import { useApp } from '../store/app';
 import { useUi } from '../store/ui';
 import type { Source, SpendCat, TxKind } from '../store/types';
@@ -22,6 +22,15 @@ const quick = (list: number[], set: (v: string) => void, sug = 0) => (
     {list.map((a) => <Chip key={a} onClick={() => set(String(a))}>{a === sug ? 'Suggested ' : ''}{naira(a)}</Chip>)}
   </div>
 );
+
+const BANK_OPTIONS = [
+  'Access Bank', 'Citibank Nigeria', 'Ecobank Nigeria', 'Fidelity Bank', 'First Bank of Nigeria',
+  'First City Monument Bank', 'Guaranty Trust Bank', 'Jaiz Bank', 'Keystone Bank', 'Moniepoint',
+  'OPay', 'PalmPay', 'Polaris Bank', 'PremiumTrust Bank', 'Providus Bank', 'Stanbic IBTC Bank',
+  'Standard Chartered Bank', 'Sterling Bank', 'SunTrust Bank', 'TAJBank', 'Union Bank of Nigeria',
+  'United Bank for Africa', 'Unity Bank', 'Wema Bank', 'Zenith Bank',
+];
+const WALLET_BANKS = ['opay', 'moniepoint', 'palmpay'];
 
 function validCardNumber(value: string) {
   const digits = value.replace(/\s/g, '');
@@ -108,8 +117,9 @@ export function Save() {
             setConfirming(true);
             try {
               const id = await deposit(p.id, review.amount, payment, actionKey);
+              setBankName(''); setBankAccountNumber(''); setBankAccountName('');
               setCardholderName(''); setCardNumber(''); setExpiry(''); setCvv('');
-              setWalletPhone('');
+              setWalletProvider(''); setWalletPhone('');
               ui.reset('home');
               ui.go('receipt', { id, fresh: true, msg: 'Payment verified', sub: `${naira(review.amount)} added to ${review.pocket.name}` });
             } catch (x) {
@@ -164,12 +174,17 @@ export function Withdraw() {
   const [pid, setPid] = useState(String(ui.route.params.pocket ?? withMoney[0]?.id ?? ''));
   const [amt, setAmt] = useState(''), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
   const [bankName, setBankName] = useState(''), [accountNumber, setAccountNumber] = useState(''), [accountName, setAccountName] = useState('');
+  const [phoneLoading, setPhoneLoading] = useState(false);
   const [step, setStep] = useState<'form' | 'confirm'>('form'), [preview, setPreview] = useState<Preview | null>(null);
   const [key, setKey] = useState(() => newKey());
   const p = S.pockets.find((x) => x.id === pid) ?? withMoney[0];
   if (!p) return <Screen><TopBar title="Withdraw" /><Empty>Nothing to withdraw yet. Save first!</Empty></Screen>;
   const bank: WithdrawalBank = { bankName: bankName.trim(), accountNumber, accountName: accountName.trim() };
   const acceptedBank = preview?.bank ?? bank;
+  const walletBank = WALLET_BANKS.includes(bankName.trim().toLowerCase());
+  const validBankNumber = walletBank
+    ? /^(?:\d{10}|0\d{10}|\+234\d{10}|234\d{10})$/.test(accountNumber)
+    : /^\d{10}$/.test(accountNumber);
   const amountError = err === 'Enter an amount' || err.startsWith('This pocket only has');
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -178,8 +193,9 @@ export function Withdraw() {
     const E = !(v > 0) ? 'Enter an amount'
       : v > p.saved ? `This pocket only has ${naira(p.saved)}`
       : !bank.bankName ? 'Enter your bank name'
-      : !/^\d{10}$/.test(accountNumber) ? 'Enter a valid 10-digit account number'
-      : !bank.accountName ? 'Enter the account name' : '';
+      : !validBankNumber ? walletBank ? 'Enter a valid account number or wallet phone number' : 'Enter a valid 10-digit account number'
+      : !bank.accountName ? 'Enter the account name'
+      : !/^[\p{L} .,'-]+$/u.test(bank.accountName) ? 'Enter a valid account name' : '';
     setErr(E); if (E) return;
     setBusy(true);
     try {
@@ -227,12 +243,19 @@ export function Withdraw() {
             <AmountInput value={amt} onChange={(v) => { setAmt(v); setErr(''); }} error={amountError ? err : undefined} />
             <p className="-mt-3 text-center text-xs text-muted">Available in {p.name}: {naira(p.saved)}</p>
             <div className="flex justify-center gap-2"><Chip onClick={() => setAmt(String(Math.floor(p.saved / 2)))}>Half · {naira(Math.floor(p.saved / 2))}</Chip><Chip onClick={() => setAmt(String(p.saved))}>All · {naira(p.saved)}</Chip></div>
-            <Field label="Bank name" autoComplete="off" placeholder="e.g. Access Bank" value={bankName} error={err === 'Enter your bank name' ? err : undefined} onChange={(e) => { setBankName(e.target.value); setErr(''); }} />
-            <Field label="Account number" type="text" inputMode="numeric" autoComplete="off" maxLength={10} placeholder="10-digit account number" value={accountNumber}
-              error={err === 'Enter a valid 10-digit account number' ? err : undefined}
-              onChange={(e) => { setAccountNumber(e.target.value.replace(/\D/g, '').slice(0, 10)); setErr(''); }} />
-            <Field label="Account name" autoComplete="off" placeholder="Name on the account" value={accountName} error={err === 'Enter the account name' ? err : undefined} onChange={(e) => { setAccountName(e.target.value); setErr(''); }} />
-            {err && !amountError && !['Enter your bank name', 'Enter a valid 10-digit account number', 'Enter the account name'].includes(err) && <p role="alert" className="text-[13px] font-semibold text-danger">{err}</p>}
+            <Field label="Bank name" autoComplete="off" list="withdrawal-bank-options" placeholder="Search or enter a bank" value={bankName} error={err === 'Enter your bank name' ? err : undefined} onChange={(e) => { setBankName(e.target.value); setErr(''); }} />
+            <datalist id="withdrawal-bank-options">{BANK_OPTIONS.map((name) => <option key={name} value={name} />)}</datalist>
+            {walletBank && <button type="button" className="self-start font-display text-sm font-bold underline underline-offset-4" disabled={phoneLoading} onClick={async () => {
+              setPhoneLoading(true); setErr('');
+              try { setAccountNumber(await getPhoneNumber()); }
+              catch (error) { setErr((error as Error).message); }
+              finally { setPhoneLoading(false); }
+            }}>{phoneLoading ? 'Loading phone number…' : 'Use my phone number'}</button>}
+            <Field label="Account number" type="text" inputMode={walletBank ? 'tel' : 'numeric'} autoComplete="off" maxLength={walletBank ? 14 : 10} placeholder={walletBank ? '10-digit number or phone number' : '10-digit account number'} value={accountNumber}
+              error={err === 'Enter a valid 10-digit account number' || err === 'Enter a valid account number or wallet phone number' ? err : undefined}
+              onChange={(e) => { setAccountNumber(walletBank ? e.target.value.replace(/[^\d+]/g, '').replace(/(?!^)\+/g, '') : e.target.value.replace(/\D/g, '').slice(0, 10)); setErr(''); }} />
+            <Field label="Account name" autoComplete="off" placeholder="Name on the account" value={accountName} error={err === 'Enter the account name' || err === 'Enter a valid account name' ? err : undefined} onChange={(e) => { setAccountName(e.target.value); setErr(''); }} />
+            {err && !amountError && !['Enter your bank name', 'Enter a valid 10-digit account number', 'Enter a valid account number or wallet phone number', 'Enter the account name', 'Enter a valid account name'].includes(err) && <p role="alert" className="text-[13px] font-semibold text-danger">{err}</p>}
             <Card><Rows rows={[['Arrives', 'Instantly']]} /></Card>
             <Button type="submit" loading={busy}>Review withdrawal</Button>
           </form>

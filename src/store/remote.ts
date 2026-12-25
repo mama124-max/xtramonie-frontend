@@ -148,6 +148,23 @@ export async function getProfile(): Promise<{ name: string; income: Income; mont
   };
 }
 
+export async function getPhoneNumber(): Promise<string> {
+  const me = await api<SUser>('/auth/me');
+  if (!me.phone) throw new Error('Your phone number is not available on your account.');
+  return phoneFromServer(me.phone);
+}
+
+export interface DashboardAccount {
+  number: string;
+  type: string;
+  status: string;
+}
+
+export async function getDashboardAccount(): Promise<DashboardAccount> {
+  const dashboard = await api<{ account: DashboardAccount }>('/dashboard');
+  return dashboard.account;
+}
+
 /** Save profile settings. Send only what changed. Email and phone can't be changed (the server refuses). */
 export async function updateProfile(c: { name?: string; income?: Income; monthlyIncome?: number | null }) {
   const body: Record<string, unknown> = {};
